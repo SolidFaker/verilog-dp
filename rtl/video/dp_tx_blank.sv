@@ -1,0 +1,203 @@
+`timescale 1ns/1ps
+
+// -----------------------------------------------------------------------------
+// dp_tx_blank
+//   - VBlank 边带序列：VB-ID、Mvid[7:0]、Maud[7:0]、MSA、若干 dummy 行、BE
+//   - 前置的 BS/BF/BF/BS 由行末 TU packer 产生；本模块从 VB-ID 开始
+//   - MSA 由 dp_tx_msa 产生（每 lane 一个符号/拍，SS/SS…SE）
+//   - dummy 行数可配置（0 表示 MSA 后立即 BE）
+// -----------------------------------------------------------------------------
+module dp_tx_blank #(
+    parameter int unsigned LANES = 4
+) (
+    input  logic        clk,
+    input  logic        rst,
+    input  logic        start,
+
+    input  logic [7:0]  vbid,
+    input  logic [7:0]  mvid_lo,
+    input  logic [7:0]  maud,
+    input  logic [15:0] dummy_rows,
+
+    input  logic [23:0] msa_mvid,
+    input  logic [23:0] msa_nvid,
+    input  logic [15:0] h_total,
+    input  logic [15:0] v_total,
+    input  logic [15:0] h_start,
+    input  logic [15:0] v_start,
+    input  logic [14:0] h_sync_width,
+    input  logic [14:0] v_sync_width,
+    input  logic [15:0] h_width,
+    input  logic [15:0] v_height,
+    input  logic        hsp,
+    input  logic        vsp,
+    input  logic [7:0]  misc0,
+    input  logic [7:0]  misc1,
+
+    output logic [LANES*8-1:0] sym,
+    output logic [LANES-1:0]   k,
+    output logic               row_valid,
+    output logic               done
+);
+
+    import dp_kcodes_pkg::*;
+
+    typedef enum logic [3:0] {
+        ST_IDLE,
+        ST_VBID,
+        ST_MVID,
+        ST_MAUD,
+        ST_MSA_START,
+        ST_MSA,
+        ST_DUMMY,
+        ST_BE,
+        ST_DONE
+    } state_t;
+
+    state_t state_q;
+
+    logic        msa_start;
+    logic [LANES*8-1:0] msa_sym;
+    logic [LANES-1:0]   msa_k;
+    logic               msa_valid;
+    logic               msa_done;
+
+    logic [15:0] dummy_cnt;
+    logic        done_r;
+
+    assign done = done_r;
+
+    dp_tx_msa #(
+        .LANES (LANES)
+    ) u_msa (
+        .clk        (clk),
+        .rst        (rst),
+        .start      (msa_start),
+        .mvid       (msa_mvid),
+        .nvid       (msa_nvid),
+        .h_total    (h_total),
+        .v_total    (v_total),
+        .h_start    (h_start),
+        .v_start    (v_start),
+        .h_sync_width(h_sync_width),
+        .v_sync_width(v_sync_width),
+        .h_width    (h_width),
+        .v_height   (v_height),
+        .hsp        (hsp),
+        .vsp        (vsp),
+        .misc0      (misc0),
+        .misc1      (misc1),
+        .sym        (msa_sym),
+        .k          (msa_k),
+        .valid      (msa_valid),
+        .done       (msa_done)
+    );
+
+    always_comb begin
+        sym       = '0;
+        k         = '0;
+        row_valid = 1'b0;
+
+        case (state_q)
+            ST_VBID: begin
+                row_valid = 1'b1;
+                for (int unsigned l = 0; l < LANES; l++) begin
+                    sym[l*8 +: 8] = vbid | 8'h80; // VB-ID[7]=vertical blanking
+                end
+            end
+            ST_MVID: begin
+                row_valid = 1'b1;
+                for (int unsigned l = 0; l < LANES; l++) begin
+                    sym[l*8 +: 8] = mvid_lo;
+                end
+            end
+            ST_MAUD: begin
+                row_valid = 1'b1;
+                for (int unsigned l = 0; l < LANES; l++) begin
+                    sym[l*8 +: 8] = maud;
+                end
+            end
+            ST_MSA: begin
+                sym       = msa_sym;
+                k         = msa_k;
+                row_valid = msa_valid;
+            end
+            ST_DUMMY: begin
+                row_valid = 1'b1;
+                sym       = '0;
+                k         = '0;
+            end
+            ST_BE: begin
+                row_valid = 1'b1;
+                for (int unsigned l = 0; l < LANES; l++) begin
+                    sym[l*8 +: 8] = DP_CTRL_BE;
+                end
+                k = '1;
+            end
+            default: begin
+                row_valid = 1'b0;
+            end
+        endcase
+    end
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            state_q    <= ST_IDLE;
+            msa_start  <= 1'b0;
+            dummy_cnt  <= 16'd0;
+            done_r     <= 1'b0;
+        end else begin
+            msa_start <= 1'b0;
+            done_r    <= 1'b0;
+
+            case (state_q)
+                ST_IDLE: begin
+                    if (start) begin
+                        dummy_cnt <= 16'd0;
+                        state_q   <= ST_VBID;
+                    end
+                end
+
+                ST_VBID: state_q <= ST_MVID;
+                ST_MVID: state_q <= ST_MAUD;
+                ST_MAUD: state_q <= ST_MSA_START;
+
+                ST_MSA_START: begin
+                    msa_start <= 1'b1;
+                    state_q   <= ST_MSA;
+                end
+
+                ST_MSA: begin
+                    if (msa_done) begin
+                        dummy_cnt <= 16'd0;
+                        if (dummy_rows == 16'd0) begin
+                            state_q <= ST_BE;
+                        end else begin
+                            state_q <= ST_DUMMY;
+                        end
+                    end
+                end
+
+                ST_DUMMY: begin
+                    if ((dummy_cnt + 16'd1) >= dummy_rows) begin
+                        state_q <= ST_BE;
+                    end else begin
+                        dummy_cnt <= dummy_cnt + 16'd1;
+                    end
+                end
+
+                ST_BE: begin
+                    state_q <= ST_DONE;
+                end
+
+                ST_DONE: begin
+                    done_r  <= 1'b1;
+                    state_q <= ST_IDLE;
+                end
+
+                default: state_q <= ST_IDLE;
+            endcase
+        end
+    end
+
+endmodule

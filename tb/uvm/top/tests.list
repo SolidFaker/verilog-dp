@@ -1,0 +1,25 @@
+# UVM test names for the user-facing TX/RX + AUX loopback top
+dp_smoke_test
+dp_random_test
+dp_corner_test
+dp_backpressure_test
+dp_multi_frame_test
+dp_hpd_test
+dp_tps3_test
+dp_tps2_test
+dp_hpd_video_test
+dp_link_cr_fail_test
+dp_link_eq_err_test
+dp_edid_fail_test
+dp_hpd_replug_test
+dp_aux_policy_fail_test
+dp_rate_sweep_test
+dp_aux_nack_test
+dp_aux_defer_test
+dp_edid_noext_test
+dp_edid_badsum_test
+dp_symbol_err_test
+dp_caps_fail_test
+dp_hpd_multi_test
+dp_dpcd_wr_test
+dp_dpcd_sweep_test
