@@ -167,8 +167,11 @@ module dp_rx_blank #(
     // stream-clock ratio must be non-zero.  Invalid MSAs are ignored so the
     // core keeps the previous timing instead of adopting corrupt values.
     logic msa_ok;
-    assign msa_ok = (ext_h_total > ext_h_width) &&
-                    (ext_v_total > ext_v_height) &&
+    assign msa_ok = (ext_h_total != 16'd0) && (ext_v_total != 16'd0) &&
+                    (({1'b0, ext_h_start} + {1'b0, ext_h_width}) <=
+                     {1'b0, ext_h_total}) &&
+                    (({1'b0, ext_v_start} + {1'b0, ext_v_height}) <=
+                     {1'b0, ext_v_total}) &&
                     (ext_nvid != 24'd0) && (ext_mvid != 24'd0);
 
     always_ff @(posedge clk) begin

@@ -6,7 +6,7 @@
 //   - 每个打包组由 BYTES_PER_LANE 个数据行组成；每 lane 的行字节按 MSB-first
 //     拼接为该 lane 的比特流，再切分为 PIX_PER_LANE 个像素
 //   - 双组缓冲：一组采集、另一组输出，采集与输出并行（吞吐由行率决定）
-//   - line_bytes 用于感知行边界：行尾不足一组时立即冲刷尾组
+//   - 行必须按打包组对齐（H_ACTIVE % GROUP_PIX == 0，由顶层 elaboration 检查）
 //   - 每组输出 PIX_PER_LANE 拍，每拍 LANES 个像素（光栅顺序）
 //   - FIFO 满且无读时置 overflow（sticky）
 // -----------------------------------------------------------------------------
@@ -18,7 +18,6 @@ module dp_rx_pixel_unpack_ml #(
     input  logic                    clk,
     input  logic                    rst,
 
-    input  logic [15:0]             line_bytes,  // bytes per active line
     input  logic                    line_start,  // resync at video start
 
     input  logic [LANES*8-1:0]      row_bytes,
@@ -66,13 +65,8 @@ module dp_rx_pixel_unpack_ml #(
     logic               out_buf;
     logic               out_active;
     logic [ROW_IDX_W-1:0] row_cnt;
-    logic [16:0]        line_byte_cnt;
     logic [SLOT_W-1:0]  slot;
     logic               overflow_r;
-
-    logic [15:0]        this_len;
-    logic [16:0]        total_next;
-    logic               line_last;
 
     logic [STREAM_W-1:0] lane_stream [0:LANES-1];
     logic [2:0]          count_min;
@@ -80,9 +74,6 @@ module dp_rx_pixel_unpack_ml #(
     assign overflow    = overflow_r;
     assign full        = (count == CNT_W'(FIFO_DEPTH));
     assign empty       = (count == '0);
-    assign this_len    = {13'd0, fifo_len[rd_ptr]};
-    assign total_next  = line_byte_cnt + {1'b0, this_len};
-    assign line_last   = (total_next >= {1'b0, line_bytes});
     assign fifo_rd     = !empty && !grp_ready[wr_buf];
     assign fifo_wr     = row_valid && (!full || fifo_rd);
 
@@ -149,7 +140,6 @@ module dp_rx_pixel_unpack_ml #(
         if (rst || line_start) begin
             rd_ptr        <= '0;
             row_cnt       <= '0;
-            line_byte_cnt <= 17'd0;
             wr_buf        <= 1'b0;
             out_buf       <= 1'b0;
             out_active    <= 1'b0;
@@ -187,16 +177,14 @@ module dp_rx_pixel_unpack_ml #(
             if (fifo_rd) begin
                 grp_rows[wr_buf][row_cnt] <= fifo_bytes[rd_ptr];
                 grp_lens[wr_buf][row_cnt] <= fifo_len[rd_ptr];
-                rd_ptr        <= rd_ptr + ADDR_W'(1);
-                line_byte_cnt <= total_next;
+                rd_ptr <= rd_ptr + ADDR_W'(1);
 
-                if ((row_cnt == ROW_LAST) || line_last) begin
+                if (row_cnt == ROW_LAST) begin
                     grp_ready[wr_buf] <= 1'b1;
                     if (!grp_ready[!wr_buf] &&
                         !(out_active && (out_buf == !wr_buf))) begin
-                        wr_buf        <= !wr_buf;
-                        row_cnt       <= '0;
-                        line_byte_cnt <= 17'd0;
+                        wr_buf  <= !wr_buf;
+                        row_cnt <= '0;
                         for (int unsigned r = 0; r < BYTES_PER_LANE; r++) begin
                             grp_lens[!wr_buf][r] <= LEN_IDLE;
                         end
@@ -210,9 +198,8 @@ module dp_rx_pixel_unpack_ml #(
             // handed off in the completion cycle.
             if (!fifo_rd && grp_ready[wr_buf] && !grp_ready[!wr_buf] &&
                 !(out_active && (out_buf == !wr_buf))) begin
-                wr_buf        <= !wr_buf;
-                row_cnt       <= '0;
-                line_byte_cnt <= 17'd0;
+                wr_buf  <= !wr_buf;
+                row_cnt <= '0;
                 for (int unsigned r = 0; r < BYTES_PER_LANE; r++) begin
                     grp_lens[!wr_buf][r] <= LEN_IDLE;
                 end

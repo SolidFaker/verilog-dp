@@ -104,6 +104,7 @@ module dp_hpd #(
     logic [31:0] cooldown_cnt;
     logic        irq_active;
     logic        irq_req_q;
+    logic        irq_pending;
 
     always_ff @(posedge clk) begin
         if (rst) begin
@@ -111,6 +112,7 @@ module dp_hpd #(
             irq_width_cnt <= 32'd0;
             cooldown_cnt  <= 32'd0;
             irq_req_q     <= 1'b0;
+            irq_pending   <= 1'b0;
             hpd_out       <= 1'b1; // 宿端上电 HPD 高
         end else begin
             irq_req_q <= irq_req;
@@ -120,8 +122,13 @@ module dp_hpd #(
             end
 
             if (role_sink) begin
-                if (irq_req && !irq_req_q && !irq_active &&
-                    (cooldown_cnt == 32'd0)) begin
+                // Latch an IRQ request even during the cooldown; it is sent
+                // as soon as the minimum spacing allows.
+                if (irq_req && !irq_req_q && !irq_active) begin
+                    irq_pending <= 1'b1;
+                end
+                if (!irq_active && irq_pending && (cooldown_cnt == 32'd0)) begin
+                    irq_pending   <= 1'b0;
                     irq_active    <= 1'b1;
                     irq_width_cnt <= 32'd0;
                     hpd_out       <= 1'b0;

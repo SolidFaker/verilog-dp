@@ -68,6 +68,17 @@ module dp_rx_video_core #(
     import dp_kcodes_pkg::*;
 
     localparam int unsigned LINE_BYTES = (H_ACTIVE * 3 * BPC) / 8;
+    // The pixel unpack groups BYTES_PER_LANE data rows; the line must divide
+    // evenly into LANES-byte rows and those rows into complete groups.
+    localparam int unsigned RX_BYTES_PER_LANE =
+        (dp_color_pkg::pix_per_lane(BPC) * 3 * BPC) / 8;
+
+    initial begin
+        if ((LINE_BYTES % LANES) != 0 ||
+            ((LINE_BYTES / LANES) % RX_BYTES_PER_LANE) != 0)
+            $error("dp_rx_video_core: H_ACTIVE/BPC/LANES must align to the pixel group (LINE_BYTES=%0d LANES=%0d BPL=%0d)",
+                   LINE_BYTES, LANES, RX_BYTES_PER_LANE);
+    end
 
     // -------------------------------------------------------------------------
     // Per-lane 8b/10b decode + descramble
@@ -329,7 +340,6 @@ module dp_rx_video_core #(
         .clk        (clk),
         // Flush any residual idle bytes once per confirmed video start.
         .rst        (rst || video_start_pix),
-        .line_bytes (line_bytes_eff),
         .line_start (video_start_pix),
         .row_bytes  (line_row_bytes),
         .row_len    (line_row_len),

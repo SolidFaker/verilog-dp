@@ -63,6 +63,13 @@ module dp_tx_video_core #(
     import dp_kcodes_pkg::*;
 
     localparam int unsigned LINE_BYTES = (H_ACTIVE * 3 * BPC) / 8;
+    localparam int unsigned GROUP_PIX  = LANES * dp_color_pkg::pix_per_lane(BPC);
+
+    initial begin
+        if ((H_ACTIVE % GROUP_PIX) != 0)
+            $error("dp_tx_video_core: H_ACTIVE (%0d) must be a multiple of GROUP_PIX (%0d)",
+                   H_ACTIVE, GROUP_PIX);
+    end
 
     // -------------------------------------------------------------------------
     // Frame controller / pixel pack / TU pack
