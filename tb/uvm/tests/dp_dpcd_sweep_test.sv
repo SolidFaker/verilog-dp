@@ -39,7 +39,8 @@ class dp_dpcd_sweep_test extends dp_base_test;
         logic [7:0]  d;
         logic        e;
         logic [7:0]  exp_rate, exp_lanes, exp_ds, exp_bw;
-        logic [7:0]  sym[4];
+        logic [7:0]  sym_lo[4];
+        logic [7:0]  sym_hi[4];
         int unsigned sym_total;
         int unsigned nack_count;
         int unsigned read_count;
@@ -104,10 +105,14 @@ class dp_dpcd_sweep_test extends dp_base_test;
                     20'h00203: if (cfg.lanes > 2)
                         dp_check(d[2:0] != 3'b000,
                             $sformatf("0x203 lane2/3 status empty: %h", d));
-                    20'h00208: sym[0] = d;
-                    20'h00209: sym[1] = d;
-                    20'h0020A: sym[2] = d;
-                    20'h0020B: sym[3] = d;
+                    20'h00210: sym_lo[0] = d;
+                    20'h00211: sym_hi[0] = d;
+                    20'h00212: sym_lo[1] = d;
+                    20'h00213: sym_hi[1] = d;
+                    20'h00214: sym_lo[2] = d;
+                    20'h00215: sym_hi[2] = d;
+                    20'h00216: sym_lo[3] = d;
+                    20'h00217: sym_hi[3] = d;
                     default: ;
                 endcase
             end
@@ -115,12 +120,13 @@ class dp_dpcd_sweep_test extends dp_base_test;
         dp_check(nack_count == 0,
                  $sformatf("%0d/%0d DPCD reads NACKed", nack_count, read_count));
 
-        // 0x208-0x20B = {valid, 7-bit saturating error count} per lane.
-        sym_total = (sym[0] & 8'h7F) + (sym[1] & 8'h7F) +
-                    (sym[2] & 8'h7F) + (sym[3] & 8'h7F);
+        // 0x210-0x217 = {valid, 15-bit saturating error count} per lane.
+        sym_total = 0;
+        for (int unsigned l = 0; l < 4; l++)
+            sym_total += sym_lo[l] | ((sym_hi[l] & 8'h7F) << 8);
         dp_check(sym_total <= 8,
-                 $sformatf("symbol error counters: %h (count=%0d)",
-                           {sym[3], sym[2], sym[1], sym[0]}, sym_total));
+                 $sformatf("symbol error counters (0x210-0x217) total=%0d",
+                           sym_total));
 
         // Unmapped window: no alias into the implemented registers.
         rd(20'h00300, d, e);

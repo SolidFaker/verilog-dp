@@ -38,20 +38,26 @@ module dp_aux_phy #(
     localparam logic [15:0] TIMEOUT_MAX_16 = TIMEOUT_HALF_BITS[15:0] - 16'd1;
     localparam int unsigned FIFO_DEPTH = 32;
 
-    localparam logic [2:0] TX_IDLE      = 3'd0;
-    localparam logic [2:0] TX_SYNC      = 3'd1;
-    localparam logic [2:0] TX_START     = 3'd2;
-    localparam logic [2:0] TX_SEND_DATA = 3'd3;
-    localparam logic [2:0] TX_STOP      = 3'd4;
-    localparam logic [2:0] TX_FLUSH     = 3'd5;
-    localparam logic [2:0] TX_WAITING   = 3'd6;
+    // Pre-charge + SYNC: DP 1.2 §3.4.1.2 requires 26-32 consecutive
+    // Manchester zeros before the end of the SYNC pattern (10-16 pre-charge
+    // plus 16 SYNC).  Each 0x5555 word is 8 zeros, so four words = 32 zeros:
+    // IDLE + PRE = 16 pre-charge zeros, SYNC + SYNC2 = 16 SYNC zeros.
+    localparam logic [3:0] TX_IDLE      = 4'd0;
+    localparam logic [3:0] TX_PRE       = 4'd1;
+    localparam logic [3:0] TX_SYNC      = 4'd2;
+    localparam logic [3:0] TX_SYNC2     = 4'd3;
+    localparam logic [3:0] TX_START     = 4'd4;
+    localparam logic [3:0] TX_SEND_DATA = 4'd5;
+    localparam logic [3:0] TX_STOP      = 4'd6;
+    localparam logic [3:0] TX_FLUSH     = 4'd7;
+    localparam logic [3:0] TX_WAITING   = 4'd8;
 
     localparam logic [2:0] RX_WAITING   = 3'd0;
     localparam logic [2:0] RX_DATA      = 3'd1;
     localparam logic [2:0] RX_DONE      = 3'd2;
 
     // TX state
-    logic [2:0]  tx_state;
+    logic [3:0]  tx_state;
     logic [7:0]  bit_counter;
     logic [15:0] data_sr;
     logic [15:0] busy_sr;
@@ -73,6 +79,9 @@ module dp_aux_phy #(
     logic [15:0] rx_bits;
     logic        rx_a_bit;
     logic        rx_synced;
+    logic [7:0]  alt_run;        // consecutive half-bit transitions
+    logic        precharge_ok;   // >=16 Manchester zeros seen (>=32 transitions)
+    logic        rx_samp_last;   // previous half-bit sample
     logic        rx_meta;
     logic        rx_last;
     logic        rx_finished;
@@ -145,10 +154,20 @@ module dp_aux_phy #(
                             if (!tx_empty) begin
                                 data_sr  <= 16'b0101_0101_0101_0101;
                                 busy_sr  <= 16'hFFFF;
-                                tx_state <= TX_SYNC;
+                                tx_state <= TX_PRE;
                             end
                         end
+                        TX_PRE: begin
+                            data_sr  <= 16'b0101_0101_0101_0101;
+                            busy_sr  <= 16'hFFFF;
+                            tx_state <= TX_SYNC;
+                        end
                         TX_SYNC: begin
+                            data_sr  <= 16'b0101_0101_0101_0101;
+                            busy_sr  <= 16'hFFFF;
+                            tx_state <= TX_SYNC2;
+                        end
+                        TX_SYNC2: begin
                             data_sr  <= 16'b0101_0101_0101_0101;
                             busy_sr  <= 16'hFFFF;
                             tx_state <= TX_START;
@@ -264,6 +283,9 @@ module dp_aux_phy #(
             rx_finished <= 1'b0;
             rx_wr_en    <= 1'b0;
             rx_wr_data  <= '0;
+            alt_run     <= 8'd0;
+            precharge_ok<= 1'b0;
+            rx_samp_last<= 1'b0;
         end else begin
             rx_wr_en    <= 1'b0;
             rx_finished <= 1'b0;
@@ -279,9 +301,22 @@ module dp_aux_phy #(
             end
 
             if (rx_a_bit) begin
+                // Pre-charge qualifier: the line must have shown a run of
+                // alternating half-bit samples (Manchester 0s) before
+                // SYNC/START.  Compare with the previous half-bit sample,
+                // not the previous clock.
+                rx_samp_last <= rx_synced;
+                if (rx_synced != rx_samp_last) begin
+                    if (alt_run != 8'hFF) alt_run <= alt_run + 8'd1;
+                end else begin
+                    alt_run <= 8'd0;
+                end
+                if ((alt_run >= 8'd32) || precharge_ok) precharge_ok <= 1'b1;
+
                 case (rx_state)
                     RX_WAITING: begin
-                        if (rx_buffer == 16'b0101_0101_1111_0000) begin
+                        if ((rx_buffer == 16'b0101_0101_1111_0000) &&
+                            precharge_ok) begin
                             rx_bits <= 16'h0000;
                             if (rx_holdoff[9] == 1'b0) begin
                                 rx_state <= RX_DATA;
@@ -327,7 +362,10 @@ module dp_aux_phy #(
             end
 
             if (rx_reset || abort_req) begin
-                rx_state <= RX_WAITING;
+                rx_state    <= RX_WAITING;
+                alt_run     <= 8'd0;
+                precharge_ok<= 1'b0;
+                rx_samp_last<= 1'b0;
             end
         end
     end

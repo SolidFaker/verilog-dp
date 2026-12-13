@@ -116,10 +116,12 @@ virtual class dp_base_test extends dp_uvm_base_test;
 
     task automatic check_vbid();
         logic [7:0] exp;
-        exp = cfg.vbid | 8'h80; // TX forces VB-ID[7] (vertical blanking)
+        exp = cfg.vbid | 8'h01; // VBlank flag (bit0) is set in VBlank
         dp_check(st.rx_vbid == exp,
-                 $sformatf("VB-ID=%h expected %h (bit7 must be set)",
+                 $sformatf("VB-ID=%h expected %h (bit0 VBlank must be set)",
                            st.rx_vbid, exp));
+        dp_check(st.rx_vbid[7] == 1'b0,
+                 $sformatf("VB-ID reserved bit7 unexpectedly set: %h", st.rx_vbid));
         dp_check(st.rx_vbid[6] == 1'b0,
                  $sformatf("VB-ID video-mute unexpectedly set: %h", st.rx_vbid));
     endtask
@@ -179,6 +181,8 @@ virtual class dp_base_test extends dp_uvm_base_test;
                  $sformatf("training_pattern=%0d at video start",
                            st.training_pattern));
         dp_check(st.hpd == 1'b1, "HPD not present at video start");
+        dp_check(st.rx_phy_fifo_overflow == 1'b0,
+                 "RX PHY->core FIFO overflow (phy_clk faster than clk?)");
 
         // EDID header: 00 FF FF FF FF FF FF 00
         wait (st.edid_valid || st.edid_error);

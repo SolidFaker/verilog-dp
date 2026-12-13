@@ -79,7 +79,8 @@ UVM_SRC := $(UVM_INTERFACES) $(UVM_COMMON) $(UVM_VGA_PKG) $(UVM_AXIS_PKG) \
 # -----------------------------------------------------------------------------
 RTL_DEFS = rtl/common/dp_defs_pkg.sv rtl/coding/dp_kcodes_pkg.sv
 
-RTL_TOP_SRC = $(RTL_DEFS) rtl/coding/dp_scrambler_pkg.sv rtl/coding/dp_scrambler.sv \
+# Pure synthesizable RTL (no testbench models or TB-only tops).
+RTL_SRC = $(RTL_DEFS) rtl/coding/dp_scrambler_pkg.sv rtl/coding/dp_scrambler.sv \
               rtl/coding/dp_descrambler.sv rtl/coding/dp_8b10b_enc.sv rtl/coding/dp_8b10b_dec.sv rtl/coding/dp_8b10b_enc_lanes.sv rtl/coding/dp_8b10b_dec_lanes.sv \
               rtl/common/dp_fifo.sv rtl/common/dp_async_fifo.sv \
               rtl/link/dp_tps_pkg.sv rtl/link/dp_tx_training.sv rtl/link/dp_rx_training.sv \
@@ -89,14 +90,19 @@ RTL_TOP_SRC = $(RTL_DEFS) rtl/coding/dp_scrambler_pkg.sv rtl/coding/dp_scrambler
               rtl/aux/dp_edid_reader.sv rtl/aux/dp_irq_status_reader.sv \
               rtl/aux/dp_caps_reader.sv rtl/aux/dp_dpcd_wr_inject.sv \
               rtl/video/dp_color_pkg.sv rtl/video/dp_tx_pixel_pack.sv rtl/video/dp_tx_msa.sv \
-              rtl/video/dp_tx_tu_pack.sv rtl/video/dp_tx_blank.sv rtl/video/dp_tx_frame_ctrl.sv \
+              rtl/video/dp_tx_tu_pack.sv rtl/video/dp_tx_blank.sv rtl/video/dp_tx_vbid.sv rtl/video/dp_tx_frame_ctrl.sv \
               rtl/video/dp_rx_line_unpack_ml.sv rtl/video/dp_rx_pixel_unpack_ml.sv \
               rtl/video/dp_rx_blank.sv rtl/video/dp_rx_timing_gen.sv rtl/phy/dp_phy_adapter.sv rtl/phy/dp_phy_amd.sv rtl/phy/dp_phy_intel.sv rtl/phy/dp_phy_lsc.sv \
               rtl/video/dp_rx_clk_rec.sv rtl/video/dp_rx_frame_ctrl.sv \
               rtl/video/dp_axis_adapter.sv rtl/video/dp_vga_in.sv \
               rtl/top/dp_tx_video_core.sv rtl/top/dp_rx_video_core.sv \
-              tb/models/dp_gt_model.sv rtl/top/dp_tx_top.sv rtl/top/dp_rx_top.sv \
-              rtl/top/dp_loopback_top.sv
+              rtl/top/dp_tx_top.sv rtl/top/dp_rx_top.sv
+
+# Verification-only models and the loopback integration top.
+TB_SRC = tb/models/dp_gt_model.sv tb/top/dp_loopback_top.sv \
+         tb/models/dp_8b10b_golden_pkg.sv tb/models/dp_coding_check.sv
+
+RTL_TOP_SRC = $(RTL_SRC) $(TB_SRC)
 
 # -----------------------------------------------------------------------------
 # Build/run

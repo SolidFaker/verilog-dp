@@ -32,6 +32,10 @@ module dp_rx_top #(
     // Nominal stream/link clock ratio for pre-MSA stream clock recovery
     parameter int unsigned PIXEL_CLK_HZ = 25_000_000,
     parameter int unsigned LS_CLK_HZ    = 100_000_000,
+    // The RX video/training core runs on clk (LS clock).  The PHY->core FIFO
+    // is asynchronous but cannot sustain a writer faster than the reader, so
+    // phy_clk must be <= clk; equal nominal rates are the supported config.
+    parameter int unsigned PHY_CLK_HZ   = LS_CLK_HZ,
     parameter int unsigned HPD_IRQ_WIDTH_CLKS  = 75_000 // 0.75 ms @100MHz
 ) (
     input  logic                     clk,
@@ -95,6 +99,10 @@ module dp_rx_top #(
     output logic [LANES-1:0]         code_err,
     output logic [LANES-1:0]         disp_err,
 
+    // PHY->core clock-domain FIFO health (sticky overflow, read-side level)
+    output logic                     phy_fifo_overflow,
+    output logic [4:0]               phy_fifo_level,
+
     // Recovered MSA timing (registered): useful for sink-side timing regen
     output logic                     msa_seen,
     output logic [15:0]              msa_h_total,
@@ -110,6 +118,12 @@ module dp_rx_top #(
     output logic [23:0]              msa_mvid,
     output logic [23:0]              msa_nvid
 );
+
+    initial begin
+        if (PHY_CLK_HZ > LS_CLK_HZ)
+            $warning("dp_rx_top: phy_clk (%0d Hz) is faster than clk (%0d Hz); the PHY->core FIFO is not sized for sustained overflow",
+                     PHY_CLK_HZ, LS_CLK_HZ);
+    end
 
     // -------------------------------------------------------------------------
     // AUX PHY / slave / DPCD
@@ -256,6 +270,7 @@ module dp_rx_top #(
     localparam int unsigned RX_FIFO_W = LANES*(8+1+2+10) + 1;
     logic                rx_fifo_empty;
     logic [RX_FIFO_W-1:0] rx_fifo_data;
+    logic [4:0]          rx_fifo_level;
     logic [LANES*8-1:0]  core_rx_data;
     logic [LANES-1:0]    core_rx_k;
     logic [LANES-1:0]    core_rx_code_err;
@@ -272,14 +287,16 @@ module dp_rx_top #(
         .wr_en    (1'b1),
         .wr_data  ({rx_valid, rx_raw, rx_data, rx_k, rx_disp_err, rx_code_err}),
         .full     (),
-        .overflow (),
+        .overflow (phy_fifo_overflow),
         .rclk     (clk),
         .rrst     (rst),
         .rd_en    (!rx_fifo_empty),
         .rd_data  (rx_fifo_data),
         .empty    (rx_fifo_empty),
-        .level    ()
+        .level    (rx_fifo_level)
     );
+
+    assign phy_fifo_level = rx_fifo_level[4:0];
 
     assign core_rx_code_err = rx_fifo_data[LANES-1:0];
     assign core_rx_disp_err = rx_fifo_data[2*LANES-1:LANES];
@@ -309,12 +326,25 @@ module dp_rx_top #(
     );
 
     logic link_up_q;
+    logic [16:0] link_loss_cnt;
+
+    // Link-loss watchdog: ~1 ms without a valid PHY symbol, or a falling
+    // align_done, drops link_up (and with it video_enable).
+    localparam logic [16:0] LINK_LOSS_CLKS = 17'd100_000;
 
     always_ff @(posedge clk) begin
         if (rst || (training_pattern_set != 8'h00)) begin
-            link_up_q <= 1'b0;
-        end else if (align_done) begin
-            link_up_q <= 1'b1;
+            link_up_q    <= 1'b0;
+            link_loss_cnt<= 17'd0;
+        end else begin
+            if (core_rx_valid) link_loss_cnt <= 17'd0;
+            else if (link_loss_cnt != LINK_LOSS_CLKS)
+                link_loss_cnt <= link_loss_cnt + 17'd1;
+
+            if (!align_done || (link_loss_cnt >= LINK_LOSS_CLKS))
+                link_up_q <= 1'b0;
+            else if (align_done)
+                link_up_q <= 1'b1;
         end
     end
 

@@ -10,6 +10,10 @@ interface dp_link_status_if(input logic clk);
     logic         rst;
 
     logic         tx_link_up;
+    logic         tx_link_error;
+    logic         tx_cfg_req;
+    logic [1:0]   tx_cfg_rate_sel;
+    logic [1:0]   tx_cfg_lane_count;
     logic         rx_link_up;
     logic         hpd;
     logic [2:0]   training_pattern;
@@ -55,6 +59,8 @@ interface dp_link_status_if(input logic clk);
     logic         hpd_disconnect  = 1'b0;
 
     logic         vga_overflow;
+    logic         rx_phy_fifo_overflow;
+    logic [4:0]   rx_phy_fifo_level;
     logic [7:0]   rx_misc0;
     logic [7:0]   rx_vbid;
     logic         rx_msa_seen;
@@ -83,4 +89,6 @@ interface dp_link_status_if(input logic clk);
     logic [7:0]   rx_sink_status;
     logic         rx_link_changed_ever;
     logic [7:0]   rx_coding_set;
+    logic         coding_done;
+    logic         coding_fail;
 endinterface

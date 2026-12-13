@@ -30,6 +30,11 @@ module dp_async_fifo #(
 
     localparam int unsigned DEPTH = (1 << ADDR_W);
 
+    initial begin
+        if (ADDR_W < 2)
+            $error("dp_async_fifo: ADDR_W must be >= 2");
+    end
+
     logic [WIDTH-1:0] mem [0:DEPTH-1];
 
     logic [ADDR_W:0] wr_bin, wr_gray, wr_bin_next, wr_gray_next;

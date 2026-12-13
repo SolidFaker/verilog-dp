@@ -2,8 +2,8 @@
 
 // -----------------------------------------------------------------------------
 // dp_irq_status_reader
-//   - IRQ_HPD 服务流程：先通过 native AUX 读取 DPCD SINK_STATUS (0x205)，
-//     观察 LINK_STATUS_CHANGED / RX_CAP_CHANGED，再决定是否重新训练
+//   - IRQ_HPD 服务流程：读取 LINK_SERVICE_IRQ_VECTOR_ESI0 (0x02005)，
+//     观察 LINK_STATUS_CHANGED / RX_CAP_CHANGED，写 1 清除已服务位
 //   - 读完成后输出 retrain 单拍脉冲（当前模型：任一 IRQ 都重训，同时把读到的
 //     状态暴露给上层/验证）
 //   - 与 dp_aux_master 的请求/应答接口一致，AUX 总线由 dp_tx_top 复用
@@ -31,16 +31,23 @@ module dp_irq_status_reader (
     output logic [7:0]   read_count
 );
 
-    localparam logic [19:0] SINK_STATUS_ADDR = 20'h00205;
+    localparam logic [19:0] IRQ_VECTOR_ADDR = 20'h02005;
+    localparam logic [7:0]  IRQ_LINK_CHANGED = 8'h02;
 
-    typedef enum logic [1:0] {
+    typedef enum logic [2:0] {
         ST_IDLE,
         ST_RD,
-        ST_WAIT,
+        ST_WAIT_RD,
+        ST_WR,
+        ST_WAIT_WR,
         ST_DONE
     } state_t;
 
     state_t state_q;
+
+    // Sticky request: an IRQ that arrives while a service is in flight is not
+    // lost; it is served after the current sequence completes.
+    logic irq_pending;
 
     assign busy = (state_q != ST_IDLE);
 
@@ -48,11 +55,15 @@ module dp_irq_status_reader (
         req_start = 1'b0;
         req_write = 1'b0;
         req_i2c   = 1'b0;
-        req_addr  = SINK_STATUS_ADDR;
+        req_addr  = IRQ_VECTOR_ADDR;
         req_len   = 5'd1;
         req_wdata = '0;
         if (state_q == ST_RD) begin
             req_start = 1'b1;
+        end else if (state_q == ST_WR) begin
+            req_start = 1'b1;
+            req_write = 1'b1;
+            req_wdata[7:0] = IRQ_LINK_CHANGED;
         end
     end
 
@@ -62,23 +73,36 @@ module dp_irq_status_reader (
             retrain       <= 1'b0;
             link_changed  <= 1'b0;
             read_count    <= 8'd0;
+            irq_pending   <= 1'b0;
         end else begin
             retrain <= 1'b0;
+
+            if (irq && link_up) irq_pending <= 1'b1;
+
             case (state_q)
                 ST_IDLE: begin
-                    if (irq && link_up) begin
+                    if (irq_pending && link_up) begin
+                        irq_pending  <= 1'b0;
                         link_changed <= 1'b0;
                         state_q      <= ST_RD;
                     end
                 end
                 ST_RD: begin
-                    state_q <= ST_WAIT;
+                    state_q <= ST_WAIT_RD;
                 end
-                ST_WAIT: begin
+                ST_WAIT_RD: begin
                     if (req_done) begin
                         link_changed <= rsp_rdata[1];
                         if (read_count != 8'hFF)
                             read_count <= read_count + 8'd1;
+                        state_q <= req_error ? ST_DONE : ST_WR;
+                    end
+                end
+                ST_WR: begin
+                    state_q <= ST_WAIT_WR;
+                end
+                ST_WAIT_WR: begin
+                    if (req_done) begin
                         retrain <= 1'b1;
                         state_q <= ST_DONE;
                     end

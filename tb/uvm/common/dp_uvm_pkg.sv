@@ -41,7 +41,7 @@ package dp_uvm_pkg;
         bit          hsp     = 1'b1;
         bit          vsp     = 1'b1;
         logic [7:0]  misc0   = 8'h00; // MSA MISC0[4:0] (color format)
-        logic [7:0]  vbid    = 8'h03; // VB-ID low bits (bit7 added by TX)
+        logic [7:0]  vbid    = 8'h01; // VBlank flag (bit0); TX sends it 4x
         logic [23:0] msa_mvid = 24'h112233;
         logic [23:0] msa_nvid = 24'h445566;
         int unsigned clks_per_pixel = 4;

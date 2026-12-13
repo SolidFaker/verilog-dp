@@ -99,7 +99,9 @@ module dp_tx_pixel_pack #(
                     int unsigned idx;
                     idx = pix_cnt + i;
                     if (i < pixel_count) begin
-                        if (idx >= GROUP_PIX) idx = idx - GROUP_PIX;
+                        for (int unsigned r = 0; r < PPC + 1; r++) begin
+                            if (idx >= GROUP_PIX) idx = idx - GROUP_PIX;
+                        end
                         pix_buf[idx[PIX_IDX_W-1:0]] <= pixel[i*48 +: PIXEL_W];
                     end
                 end

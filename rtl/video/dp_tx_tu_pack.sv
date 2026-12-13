@@ -6,14 +6,19 @@
 //   - 双缓冲：行 N+1 的字节装载与行 N 的 TU 发射重叠，避免 1080p 下
 //     “装载+发射”串行时间超过源行周期导致输入 FIFO 溢出
 //   - 每个 TU：VALID_ROWS 行有效数据 + FS + 填充 0 + FE
-//   - 行末最后一个 TU 截断，随后发送 BS/BF/BF/BS 序列
+//   - 行末最后一个 TU 截断，随后发送行级 HBlank 序列：
+//       BS/BF/BF/BS -> VB-ID(active, bit0=0) x4 -> Mvid x4 -> Maud x4
+//       -> DUMMY_ROWS x0 -> BE x4
+//     其中 BS/BF/BF/BS 是行结束保护序列，VB-ID/Mvid/Maud/BE 是 DP 2.0
+//     §2.2.2.3 规定的逐行 HBlank 边带；VBlank 的 MSA 由 dp_tx_blank 负责。
 // -----------------------------------------------------------------------------
 module dp_tx_tu_pack #(
     parameter int unsigned LANES      = 1,
     parameter int unsigned LINE_BYTES = 16,
     parameter int unsigned TU_SIZE    = 64,
     parameter int unsigned VALID_ROWS = 48,
-    parameter int unsigned FIFO_DEPTH = 16384
+    parameter int unsigned FIFO_DEPTH = 16384,
+    parameter int unsigned DUMMY_ROWS = 4
 ) (
     input  logic        clk,
     input  logic        rst,
@@ -25,6 +30,10 @@ module dp_tx_tu_pack #(
     output logic        input_ready,   // a free line buffer is available
     output logic        idle,          // no line loading/ready/emitting
 
+    // Per-line HBlank sideband content
+    input  logic [7:0]  mvid_lo,
+    input  logic [7:0]  maud,
+
     output logic [LANES*8-1:0] sym,
     output logic [LANES-1:0]   k,
     output logic               row_valid,
@@ -33,17 +42,30 @@ module dp_tx_tu_pack #(
 
     import dp_kcodes_pkg::*;
 
+    initial begin
+        if ((TU_SIZE < 2) || (TU_SIZE > 64))
+            $error("dp_tx_tu_pack: TU_SIZE must be in 2..64");
+        if ((VALID_ROWS < 1) || (VALID_ROWS > (TU_SIZE - 2)))
+            $error("dp_tx_tu_pack: VALID_ROWS must be in 1..TU_SIZE-2");
+        if (DUMMY_ROWS > 16)
+            $error("dp_tx_tu_pack: DUMMY_ROWS must be <= 16");
+    end
+
     localparam int unsigned LINE_BYTES_16 = LINE_BYTES[15:0];
     localparam int unsigned LANES_16      = LANES[15:0];
     localparam logic [6:0]  TU_SIZE_7     = TU_SIZE[6:0];
     localparam logic [6:0]  VALID_ROWS_7  = VALID_ROWS[6:0];
     localparam logic [6:0]  TU_LAST_7     = TU_SIZE_7 - 7'd1;
 
-    typedef enum logic [1:0] {
+    typedef enum logic [2:0] {
         ST_IDLE,
         ST_EMIT,
-        ST_BS
+        ST_BS,
+        ST_BLANK
     } state_t;
+
+    // 4 VB-ID + 4 Mvid + 4 Maud + DUMMY_ROWS + 4 BE
+    localparam int unsigned BLANK_ROWS = 12 + DUMMY_ROWS + 4;
 
     state_t state_q;
 
@@ -61,6 +83,7 @@ module dp_tx_tu_pack #(
     logic [15:0] rd_cnt;
     logic [6:0]  tu_row;
     logic [1:0]  bs_idx;
+    logic [4:0]  blank_row;
     logic        line_done_r;
 
     logic [15:0] rd_left;
@@ -75,7 +98,8 @@ module dp_tx_tu_pack #(
     assign idle        = (state_q == ST_IDLE) && !wr_active &&
                          !buf_ready[0] && !buf_ready[1] &&
                          !emit_busy[0] && !emit_busy[1];
-    assign row_valid   = (state_q == ST_EMIT) || (state_q == ST_BS);
+    assign row_valid   = (state_q == ST_EMIT) || (state_q == ST_BS) ||
+                         (state_q == ST_BLANK);
     assign rd_left     = LINE_BYTES_16 - rd_cnt;
     assign last_data_row = (rd_left <= LANES_16);
 
@@ -121,6 +145,29 @@ module dp_tx_tu_pack #(
                 end
             end
             k = '1;
+        end else if (state_q == ST_BLANK) begin
+            // Per-line HBlank: VB-ID(active), Mvid, Maud, dummy, BE.
+            // Active-line VB-ID has vertical-blanking bit0 = 0.
+            if (blank_row < 5'd4) begin
+                for (int unsigned l = 0; l < LANES; l++) begin
+                    sym[l*8 +: 8] = 8'h00;
+                end
+            end else if (blank_row < 5'd8) begin
+                for (int unsigned l = 0; l < LANES; l++) begin
+                    sym[l*8 +: 8] = mvid_lo;
+                end
+            end else if (blank_row < 5'd12) begin
+                for (int unsigned l = 0; l < LANES; l++) begin
+                    sym[l*8 +: 8] = maud;
+                end
+            end else if (blank_row < (5'd12 + DUMMY_ROWS[4:0])) begin
+                sym = '0;
+            end else begin
+                for (int unsigned l = 0; l < LANES; l++) begin
+                    sym[l*8 +: 8] = DP_CTRL_BE;
+                end
+                k = '1;
+            end
         end
     end
 
@@ -140,6 +187,7 @@ module dp_tx_tu_pack #(
             rd_cnt        <= 16'd0;
             tu_row        <= 7'd0;
             bs_idx        <= 2'd0;
+            blank_row     <= 5'd0;
             line_done_r   <= 1'b0;
             emit_busy[0]  <= 1'b0;
             emit_busy[1]  <= 1'b0;
@@ -196,14 +244,24 @@ module dp_tx_tu_pack #(
 
                 ST_BS: begin
                     if (bs_idx == 2'd3) begin
-                        bs_idx       <= 2'd0;
+                        bs_idx    <= 2'd0;
+                        blank_row <= 5'd0;
+                        state_q   <= ST_BLANK;
+                    end else begin
+                        bs_idx <= bs_idx + 2'd1;
+                    end
+                end
+
+                ST_BLANK: begin
+                    if (blank_row == (BLANK_ROWS - 1)) begin
+                        blank_row    <= 5'd0;
                         line_done_r  <= 1'b1;
                         buf_ready[rd_sel] <= 1'b0;
                         emit_busy[rd_sel] <= 1'b0;
                         rd_sel       <= ~rd_sel;
                         state_q      <= ST_IDLE;
                     end else begin
-                        bs_idx <= bs_idx + 2'd1;
+                        blank_row <= blank_row + 5'd1;
                     end
                 end
 

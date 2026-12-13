@@ -157,7 +157,9 @@ module dp_edid_reader #(
                         checksum_ok     <= 1'b0;
                         ext_checksum_ok <= 1'b0;
                         ext2_checksum_ok<= 1'b0;
-                        state_q    <= ST_WR_OFS;
+                        // Reset the I2C segment pointer so a re-plug cannot
+                        // inherit a stale segment.
+                        state_q    <= ST_WR_SEG;
                     end
                 end
                 ST_WR_SEG: begin
@@ -230,7 +232,7 @@ module dp_edid_reader #(
                                 end else begin
                                     ext_idx   <= next_ext;
                                     // ext n: segment n>>1, offset 0x80/0x00
-                                    seg_req   <= {1'b0, next_ext[1]};
+                                    seg_req   <= {next_ext[1], next_ext[1]}; // (n>>1)<<1
                                     ofs_req   <= next_ext[0] ? 8'h80 : 8'h00;
                                     sum_q     <= 8'h00;
                                     burst_cnt <= '0;

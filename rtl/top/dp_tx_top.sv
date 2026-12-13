@@ -23,7 +23,7 @@ module dp_tx_top #(
     parameter int unsigned TU_SIZE     = 8,
     parameter int unsigned VALID_ROWS  = 5,
     parameter int unsigned FIFO_DEPTH  = 64,
-    parameter logic [7:0]  VBID        = 8'h03,
+    parameter logic [7:0]  VBID        = 8'h01,
     parameter logic [7:0]  MAUD        = 8'h55,
     parameter int unsigned DUMMY_ROWS  = 2,
     parameter int unsigned PIXEL_CLK_HZ = 25_000_000,
@@ -87,6 +87,12 @@ module dp_tx_top #(
 
     // Status
     output logic                     link_up,
+    output logic                     link_error,  // policy exhausted retries
+    // Link-rate / lane-count reconfiguration handshake (to board PHY)
+    output logic                     cfg_req,
+    output logic [1:0]               cfg_rate_sel,
+    output logic [1:0]               cfg_lane_count,
+    input  logic                     cfg_ack,
     output logic [2:0]               training_pattern,
     output logic                     video_enable,
     output logic                     frame_done,
@@ -283,6 +289,16 @@ module dp_tx_top #(
     logic [4:0]   aux_len;
     logic [127:0] aux_wdata;
 
+    // AUX client IDs and per-owner completion strobes (arbiter below).
+    localparam int unsigned NCLI     = 5;
+    localparam int unsigned CLI_POL  = 0;
+    localparam int unsigned CLI_EDID = 1;
+    localparam int unsigned CLI_IRQ  = 2;
+    localparam int unsigned CLI_CAPS = 3;
+    localparam int unsigned CLI_INJ  = 4;
+    logic [NCLI-1:0] aux_done_oh;
+    logic [NCLI-1:0] aux_error_oh;
+
     logic         pol_aux_start;
     logic         pol_aux_write;
     logic         pol_aux_i2c;
@@ -341,13 +357,14 @@ module dp_tx_top #(
     logic       policy_error;
     logic [1:0] rate_sel;
     logic [2:0] lane_count;
-    logic       cfg_req;
-    logic [1:0] cfg_rate_sel;
-    logic [1:0] cfg_lane_count;
     logic [2:0] policy_pattern;
     logic       scramble_disable;
     logic       policy_started;
+    logic [23:0] policy_retry_cnt;
+    logic       link_error_r;
     logic       irq_status_retrain;
+
+    assign link_error = link_error_r;
 
     // DPCD capability read (0x000-0x003) gates the link policy.
     logic       caps_valid, caps_busy, caps_done, caps_start, caps_clear;
@@ -367,15 +384,35 @@ module dp_tx_top #(
 
     assign caps_active = caps_busy;
     assign policy_start = hpd_present && caps_valid && !caps_busy &&
-                          !irq_status_busy && !policy_started && !policy_busy;
+                          !irq_status_busy && !policy_started && !policy_busy &&
+                          (policy_retry_cnt == 24'd0);
 
+    // A failed training attempt must be retryable.  Keep link_error for
+    // status and wait ~10 ms before re-running the policy so a persistently
+    // bad link does not spin at full rate.
     always_ff @(posedge clk) begin
         if (rst || !hpd_present) begin
-            policy_started <= 1'b0;
+            policy_started  <= 1'b0;
+            policy_retry_cnt<= 24'd0;
+            link_error_r    <= 1'b0;
         end else if (caps_done) begin
-            policy_started <= 1'b0;
+            // A capability re-read (HPD or IRQ retrain) re-arms the policy.
+            policy_started  <= 1'b0;
+        end else if (policy_done) begin
+            // Success: stay latched so the policy is not restarted until the
+            // next HPD event or IRQ-driven capability read.
+            policy_started  <= 1'b1;
+            policy_retry_cnt<= 24'd0;
+            link_error_r    <= 1'b0;
+        end else if (policy_error) begin
+            // Failure: retry after a delay instead of giving up forever.
+            policy_started  <= 1'b0;
+            policy_retry_cnt<= CLK_HZ / 100; // 10 ms
+            link_error_r    <= 1'b1;
         end else if (policy_start) begin
-            policy_started <= 1'b1;
+            policy_started  <= 1'b1;
+        end else if (policy_retry_cnt != 24'd0) begin
+            policy_retry_cnt <= policy_retry_cnt - 24'd1;
         end
     end
 
@@ -400,7 +437,7 @@ module dp_tx_top #(
         .cfg_req        (cfg_req),
         .cfg_rate_sel   (cfg_rate_sel),
         .cfg_lane_count (cfg_lane_count),
-        .cfg_ack        (1'b1),
+        .cfg_ack        (cfg_ack),
         .busy           (policy_busy),
         .done           (policy_done),
         .error          (policy_error),
@@ -413,8 +450,8 @@ module dp_tx_top #(
         .aux_len        (pol_aux_len),
         .aux_wdata      (pol_aux_wdata),
         .aux_busy       (aux_busy),
-        .aux_done       (aux_done),
-        .aux_error      (aux_error),
+        .aux_done       (aux_done_oh[CLI_POL]),
+        .aux_error      (aux_error_oh[CLI_POL]),
         .aux_rdata      (aux_rdata),
         .aux_rlen       (aux_rlen)
     );
@@ -443,8 +480,8 @@ module dp_tx_top #(
         .req_len   (edid_req_len),
         .req_wdata (edid_req_wdata),
         .req_busy  (aux_busy),
-        .req_done  (aux_done),
-        .req_error (aux_error),
+        .req_done  (aux_done_oh[CLI_EDID]),
+        .req_error (aux_error_oh[CLI_EDID]),
         .rsp_rdata (aux_rdata),
         .rsp_len   (aux_rlen),
         .valid     (edid_valid),
@@ -493,8 +530,8 @@ module dp_tx_top #(
         .req_addr     (irq_status_req_addr),
         .req_len      (irq_status_req_len),
         .req_wdata    (irq_status_req_wdata),
-        .req_done     (aux_done),
-        .req_error    (aux_error),
+        .req_done     (aux_done_oh[CLI_IRQ]),
+        .req_error    (aux_error_oh[CLI_IRQ]),
         .rsp_rdata    (aux_rdata),
         .busy         (irq_status_busy),
         .retrain      (irq_status_retrain),
@@ -525,8 +562,8 @@ module dp_tx_top #(
         .req_addr  (inj_req_addr),
         .req_len   (inj_req_len),
         .req_wdata (inj_req_wdata),
-        .req_done  (aux_done),
-        .req_error (aux_error),
+        .req_done  (aux_done_oh[CLI_INJ]),
+        .req_error (aux_error_oh[CLI_INJ]),
         .busy      (inj_busy),
         .done      (test_dpcd_wr_done),
         .error     (test_dpcd_wr_error),
@@ -552,8 +589,8 @@ module dp_tx_top #(
         .req_addr  (caps_req_addr),
         .req_len   (caps_req_len),
         .req_wdata (caps_req_wdata),
-        .req_done  (aux_done),
-        .req_error (aux_error),
+        .req_done  (aux_done_oh[CLI_CAPS]),
+        .req_error (aux_error_oh[CLI_CAPS]),
         .rsp_rdata (aux_rdata),
         .busy      (caps_busy),
         .valid     (caps_valid),
@@ -564,30 +601,125 @@ module dp_tx_top #(
         .tps4      (caps_tps4)
     );
 
-    assign aux_start = inj_busy ? inj_req_start :
-                       (caps_busy ? caps_req_start :
-                       (irq_status_busy ? irq_status_req_start :
-                       (edid_busy ? edid_req_start : pol_aux_start)));
-    assign aux_write = inj_busy ? inj_req_write :
-                       (caps_busy ? caps_req_write :
-                       (irq_status_busy ? irq_status_req_write :
-                       (edid_busy ? edid_req_write : pol_aux_write)));
-    assign aux_i2c   = inj_busy ? inj_req_i2c :
-                       (caps_busy ? caps_req_i2c :
-                       (irq_status_busy ? irq_status_req_i2c :
-                       (edid_busy ? edid_req_i2c   : pol_aux_i2c)));
-    assign aux_addr  = inj_busy ? inj_req_addr :
-                       (caps_busy ? caps_req_addr :
-                       (irq_status_busy ? irq_status_req_addr :
-                       (edid_busy ? edid_req_addr  : pol_aux_addr)));
-    assign aux_len   = inj_busy ? inj_req_len :
-                       (caps_busy ? caps_req_len :
-                       (irq_status_busy ? irq_status_req_len :
-                       (edid_busy ? edid_req_len   : pol_aux_len)));
-    assign aux_wdata = inj_busy ? inj_req_wdata :
-                       (caps_busy ? caps_req_wdata :
-                       (irq_status_busy ? irq_status_req_wdata :
-                       (edid_busy ? edid_req_wdata : pol_aux_wdata)));
+    // -------------------------------------------------------------------------
+    // AUX client arbiter
+    //   The five clients each pulse a one-cycle request with their own
+    //   parameters.  Capture that request (parameters included) into a
+    //   per-client pending slot, grant exactly one owner when the master is
+    //   idle, hold the owner until req_done, and deliver done/error only to
+    //   that owner.  This prevents lost requests and cross-client responses.
+    // -------------------------------------------------------------------------
+    logic [NCLI-1:0] cli_start;
+    logic [NCLI-1:0] cli_write;
+    logic [NCLI-1:0] cli_i2c;
+    logic [NCLI-1:0][19:0]  cli_addr;
+    logic [NCLI-1:0][4:0]   cli_len;
+    logic [NCLI-1:0][127:0] cli_wdata;
+
+    logic [NCLI-1:0] pend;
+    logic [NCLI-1:0] cap_write, cap_i2c;
+    logic [NCLI-1:0][19:0]  cap_addr;
+    logic [NCLI-1:0][4:0]   cap_len;
+    logic [NCLI-1:0][127:0] cap_wdata;
+
+    logic [NCLI-1:0] owner_oh;
+    logic            owner_valid;
+    logic [NCLI-1:0] grant_sel;
+    logic            grant;
+    logic [NCLI-1:0] sel_oh;
+
+    // Bit i corresponds to CLI_* = i (bit0 = policy .. bit4 = injector).
+    assign cli_start = {inj_req_start, caps_req_start, irq_status_req_start,
+                        edid_req_start, pol_aux_start};
+    assign cli_write = {inj_req_write, caps_req_write, irq_status_req_write,
+                        edid_req_write, pol_aux_write};
+    assign cli_i2c   = {inj_req_i2c, caps_req_i2c, irq_status_req_i2c,
+                        edid_req_i2c, pol_aux_i2c};
+    assign cli_addr  = {inj_req_addr, caps_req_addr, irq_status_req_addr,
+                        edid_req_addr, pol_aux_addr};
+    assign cli_len   = {inj_req_len, caps_req_len, irq_status_req_len,
+                        edid_req_len, pol_aux_len};
+    assign cli_wdata = {inj_req_wdata, caps_req_wdata, irq_status_req_wdata,
+                        edid_req_wdata, pol_aux_wdata};
+
+    // One grant at a time; fixed priority keeps the diagnostic injector
+    // highest and the link policy lowest (it is the slowest client).
+    always_comb begin
+        grant     = 1'b0;
+        grant_sel = '0;
+        if (!owner_valid && !aux_busy) begin
+            if (pend[CLI_INJ]) begin
+                grant = 1'b1; grant_sel[CLI_INJ] = 1'b1;
+            end else if (pend[CLI_CAPS]) begin
+                grant = 1'b1; grant_sel[CLI_CAPS] = 1'b1;
+            end else if (pend[CLI_IRQ]) begin
+                grant = 1'b1; grant_sel[CLI_IRQ] = 1'b1;
+            end else if (pend[CLI_EDID]) begin
+                grant = 1'b1; grant_sel[CLI_EDID] = 1'b1;
+            end else if (pend[CLI_POL]) begin
+                grant = 1'b1; grant_sel[CLI_POL] = 1'b1;
+            end
+        end
+    end
+
+    assign sel_oh = owner_valid ? owner_oh : grant_sel;
+    assign aux_done_oh  = aux_done  ? sel_oh : '0;
+    assign aux_error_oh = aux_error ? sel_oh : '0;
+
+    always_comb begin
+        aux_start = grant;
+        aux_write = 1'b0;
+        aux_i2c   = 1'b0;
+        aux_addr  = 20'h0;
+        aux_len   = 5'd1;
+        aux_wdata = '0;
+        for (int unsigned i = 0; i < NCLI; i++) begin
+            if (sel_oh[i]) begin
+                aux_write = cap_write[i];
+                aux_i2c   = cap_i2c[i];
+                aux_addr  = cap_addr[i];
+                aux_len   = cap_len[i];
+                aux_wdata = cap_wdata[i];
+            end
+        end
+    end
+
+    always_ff @(posedge clk) begin
+        if (rst) begin
+            pend        <= '0;
+            owner_oh    <= '0;
+            owner_valid <= 1'b0;
+            cap_write   <= '0;
+            cap_i2c     <= '0;
+            cap_addr    <= '0;
+            cap_len     <= '0;
+            cap_wdata   <= '0;
+        end else begin
+            for (int unsigned i = 0; i < NCLI; i++) begin
+                if (cli_start[i]) begin
+                    pend[i]      <= 1'b1;
+                    cap_write[i] <= cli_write[i];
+                    cap_i2c[i]   <= cli_i2c[i];
+                    cap_addr[i]  <= cli_addr[i];
+                    cap_len[i]   <= cli_len[i];
+                    cap_wdata[i] <= cli_wdata[i];
+                end
+            end
+
+            if (grant) begin
+                for (int unsigned i = 0; i < NCLI; i++) begin
+                    if (grant_sel[i]) pend[i] <= 1'b0;
+                end
+                owner_oh    <= grant_sel;
+                owner_valid <= 1'b1;
+            end
+
+            if (aux_done) begin
+                owner_valid <= 1'b0;
+                owner_oh    <= '0;
+            end
+        end
+    end
 
     logic [LANES*8-1:0]  train_data8;
     logic [LANES-1:0]    train_k;
@@ -598,19 +730,28 @@ module dp_tx_top #(
 
     // Training pattern / lane count are slow control signals: synchronize
     // them into the PHY clock domain.
+    // Multi-bit CDC: a plain 2FF per bit can latch a mixed value when more
+    // than one bit changes.  Only commit a value that has been stable for a
+    // full PHY clock (two equal synchronized samples).
     logic [2:0] policy_pattern_phy, lane_count_phy;
-    logic [2:0] pp_phy1, pp_phy2, lc_phy1, lc_phy2;
+    logic [2:0] pp_s1, pp_s2, pp_stable;
+    logic [2:0] lc_s1, lc_s2, lc_stable;
     always_ff @(posedge phy_clk or posedge rst) begin
         if (rst) begin
-            pp_phy1 <= 3'd0; pp_phy2 <= 3'd0;
-            lc_phy1 <= 3'd1; lc_phy2 <= 3'd1;
+            pp_s1 <= 3'd0; pp_s2 <= 3'd0; pp_stable <= 3'd0;
+            lc_s1 <= 3'd1; lc_s2 <= 3'd1; lc_stable <= 3'd1;
         end else begin
-            pp_phy1 <= policy_pattern; pp_phy2 <= pp_phy1;
-            lc_phy1 <= lane_count;     lc_phy2 <= lc_phy1;
+            pp_s1 <= policy_pattern;
+            pp_s2 <= pp_s1;
+            if (pp_s2 == pp_s1) pp_stable <= pp_s1;
+
+            lc_s1 <= lane_count;
+            lc_s2 <= lc_s1;
+            if (lc_s2 == lc_s1) lc_stable <= lc_s1;
         end
     end
-    assign policy_pattern_phy = pp_phy2;
-    assign lane_count_phy     = lc_phy2;
+    assign policy_pattern_phy = pp_stable;
+    assign lane_count_phy     = lc_stable;
 
     dp_tx_training #(
         .LANES (LANES),

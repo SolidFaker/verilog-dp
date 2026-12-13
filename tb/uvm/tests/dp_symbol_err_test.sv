@@ -4,7 +4,7 @@
 // dp_symbol_err_test
 //   Injects bit errors on valid main-link symbols while video is enabled (the
 //   test does not check pixel data).  The RX must count invalid 8b/10b code
-//   words in DPCD SYMBOL_ERROR_COUNT_LANE0..3 (0x208-0x20B).
+//   words in DPCD SYMBOL_ERROR_COUNT_LANE0..3 (0x210-0x217).
 // -----------------------------------------------------------------------------
 class dp_symbol_err_test extends dp_base_test;
     `uvm_component_utils(dp_symbol_err_test)

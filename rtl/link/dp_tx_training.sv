@@ -33,9 +33,9 @@ module dp_tx_training #(
     import dp_kcodes_pkg::*;
     import dp_tps_pkg::*;
 
-    localparam logic [7:0] D10_2      = 8'h52;
-    localparam logic [7:0] D11_6      = 8'h5E;
-    localparam logic [7:0] D30_3      = 8'hF3;
+    localparam logic [7:0] D10_2      = 8'h4A;
+    localparam logic [7:0] D11_6      = 8'hCB;
+    localparam logic [7:0] D30_3      = 8'h7E;
     localparam logic [7:0] TPS4_LEN_8 = DP_TPS4_LEN[7:0];
 
     logic [2:0]  pattern_q;

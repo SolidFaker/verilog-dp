@@ -127,6 +127,12 @@ module dp_tx_video_core #(
         .out_ready  (tu_byte_ready)
     );
 
+    localparam longint unsigned NVID      = 32768;
+    localparam longint unsigned MVID_CALC =
+        (NVID * PIXEL_CLK_HZ + (LS_CLK_HZ / 2)) / LS_CLK_HZ;
+    localparam logic [23:0] MVID = MVID_CALC[23:0];
+    localparam logic [23:0] NVID24 = NVID[23:0];
+
     logic [LANES*8-1:0] tu_sym;
     logic [LANES-1:0]   tu_k;
     logic               tu_row_valid;
@@ -136,7 +142,8 @@ module dp_tx_video_core #(
         .LINE_BYTES(LINE_BYTES),
         .TU_SIZE   (TU_SIZE),
         .VALID_ROWS(VALID_ROWS),
-        .FIFO_DEPTH(FIFO_DEPTH)
+        .FIFO_DEPTH(FIFO_DEPTH),
+        .DUMMY_ROWS(DUMMY_ROWS)
     ) u_tu_pack (
         .clk       (clk),
         .rst       (rst),
@@ -144,6 +151,8 @@ module dp_tx_video_core #(
         .byte_valid(pack_valid),
         .byte_data (pack_byte),
         .byte_ready(tu_byte_ready),
+        .mvid_lo   (MVID[7:0]),
+        .maud      (MAUD),
         .input_ready(tu_input_ready),
         .idle      (tu_idle),
         .sym       (tu_sym),
@@ -151,12 +160,6 @@ module dp_tx_video_core #(
         .row_valid (tu_row_valid),
         .line_done (line_done)
     );
-
-    localparam longint unsigned NVID      = 32768;
-    localparam longint unsigned MVID_CALC =
-        (NVID * PIXEL_CLK_HZ + (LS_CLK_HZ / 2)) / LS_CLK_HZ;
-    localparam logic [23:0] MVID = MVID_CALC[23:0];
-    localparam logic [23:0] NVID24 = NVID[23:0];
 
     // -------------------------------------------------------------------------
     // VBlank generator
@@ -271,7 +274,7 @@ module dp_tx_video_core #(
     // Idle pattern between frames: reuse the video scrambler/encoder so the
     // running disparity stays continuous with the video stream.  BS is K28.5
     // (not SR/K28.0), so the RX SR video-sync detector is not triggered.
-    localparam logic [7:0] IDLE_VBID = 8'h81; // VBLANK | NoVideoStream
+    localparam logic [7:0] IDLE_VBID = 8'h09; // VBlank | NoVideoStream
     logic idle_active;
     logic idle_row_bs;
 

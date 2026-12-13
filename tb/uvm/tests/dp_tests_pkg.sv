@@ -35,5 +35,6 @@ package dp_tests_pkg;
     `include "dp_hpd_multi_test.sv"
     `include "dp_dpcd_wr_test.sv"
     `include "dp_dpcd_sweep_test.sv"
+    `include "dp_coding_test.sv"
 
 endpackage

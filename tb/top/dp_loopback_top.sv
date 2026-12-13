@@ -24,11 +24,12 @@ module dp_loopback_top #(
     parameter int unsigned VALID_ROWS  = 5,
     parameter int unsigned FIFO_DEPTH  = 64,
     parameter int unsigned RXFC_DEPTH  = 1024,
-    parameter logic [7:0]  VBID        = 8'h03,
+    parameter logic [7:0]  VBID        = 8'h01,
     parameter logic [7:0]  MAUD        = 8'h55,
     parameter int unsigned DUMMY_ROWS  = 2,
     parameter int unsigned PIXEL_CLK_HZ = 25_000_000,
     parameter int unsigned LS_CLK_HZ    = 100_000_000,
+    parameter int unsigned PHY_CLK_HZ   = LS_CLK_HZ,
     parameter logic [7:0]  MISC0       = 8'h00,
     parameter logic [7:0]  MISC1       = 8'h00,
     parameter int unsigned H_START      = 0,
@@ -69,6 +70,10 @@ module dp_loopback_top #(
 
     // Status / observability
     output logic                     tx_link_up,
+    output logic                     tx_link_error,
+    output logic                     tx_cfg_req,
+    output logic [1:0]               tx_cfg_rate_sel,
+    output logic [1:0]               tx_cfg_lane_count,
     output logic                     rx_link_up,
     output logic [2:0]               training_pattern,
     output logic                     hpd,
@@ -106,6 +111,8 @@ module dp_loopback_top #(
     output logic [7:0]               irq_status_reads,
     output logic                     irq_status_link_changed,
     output logic                     vga_overflow,
+    output logic                     rx_phy_fifo_overflow,
+    output logic [4:0]               rx_phy_fifo_level,
 
     // EDID I2C-over-AUX read result (base + extension block)
     output logic                     edid_valid,
@@ -251,6 +258,11 @@ module dp_loopback_top #(
         .tx_disp_rst  (tx_link_disp_rst),
         .tx_valid     (tx_link_valid),
         .link_up     (tx_link_up),
+        .link_error  (tx_link_error),
+        .cfg_req     (tx_cfg_req),
+        .cfg_rate_sel(tx_cfg_rate_sel),
+        .cfg_lane_count(tx_cfg_lane_count),
+        .cfg_ack     (tx_cfg_req), // loopback: PHY accepts immediately
         .training_pattern(training_pattern),
         .video_enable(),
         .frame_done  (),
@@ -299,7 +311,8 @@ module dp_loopback_top #(
         .AUX_TIMEOUT_HALF_BITS(AUX_TIMEOUT_HALF_BITS),
         .AUX_REPLY_DELAY_CLKS (AUX_REPLY_DELAY_CLKS),
         .PIXEL_CLK_HZ(PIXEL_CLK_HZ),
-        .LS_CLK_HZ (LS_CLK_HZ)
+        .LS_CLK_HZ (LS_CLK_HZ),
+        .PHY_CLK_HZ(PHY_CLK_HZ)
     ) u_rx (
         .clk         (clk),
         .rst         (rst),
@@ -358,7 +371,9 @@ module dp_loopback_top #(
         .adjust_req  (rx_adjust_req),
         .training_pattern(),
         .code_err    (),
-        .disp_err    ()
+        .disp_err    (),
+        .phy_fifo_overflow(rx_phy_fifo_overflow),
+        .phy_fifo_level   (rx_phy_fifo_level)
     );
 
     assign link_policy_busy = policy_busy_tx;

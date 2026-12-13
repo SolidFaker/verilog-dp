@@ -108,7 +108,7 @@ module dp_caps_reader (
                             max_rate  <= rate_sel(rsp_rdata[15:8]);
                             max_lanes <= lane_sel(rsp_rdata[20:16]);
                             tps3      <= rsp_rdata[22];
-                            tps4      <= rsp_rdata[24];
+                            tps4      <= rsp_rdata[31];
                         end
                         valid   <= 1'b1;
                         done    <= 1'b1;

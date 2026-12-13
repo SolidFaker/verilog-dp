@@ -63,6 +63,21 @@ module dp_tx_blank #(
     logic               msa_done;
 
     logic [15:0] dummy_cnt;
+    logic [7:0]  vbid_byte;
+
+    // Assemble the VB-ID per DP 2.0 Table 2-6 (bit0 is forced to 1 here:
+    // this module only runs during vertical blanking).
+    dp_tx_vbid u_vbid (
+        .vblank    (1'b1),
+        .field_id  (vbid[1]),
+        .interlace (vbid[2]),
+        .no_video  (vbid[3]),
+        .audio_mute(vbid[4]),
+        .hdcp_sync (vbid[5]),
+        .compressed(vbid[6]),
+        .vbid      (vbid_byte)
+    );
+    logic [1:0]  rep_cnt;   // VB-ID/Mvid/Maud are each sent 4 times
     logic        done_r;
 
     assign done = done_r;
@@ -102,7 +117,7 @@ module dp_tx_blank #(
             ST_VBID: begin
                 row_valid = 1'b1;
                 for (int unsigned l = 0; l < LANES; l++) begin
-                    sym[l*8 +: 8] = vbid | 8'h80; // VB-ID[7]=vertical blanking
+                    sym[l*8 +: 8] = vbid_byte;
                 end
             end
             ST_MVID: begin
@@ -145,6 +160,7 @@ module dp_tx_blank #(
             state_q    <= ST_IDLE;
             msa_start  <= 1'b0;
             dummy_cnt  <= 16'd0;
+            rep_cnt    <= 2'd0;
             done_r     <= 1'b0;
         end else begin
             msa_start <= 1'b0;
@@ -154,13 +170,37 @@ module dp_tx_blank #(
                 ST_IDLE: begin
                     if (start) begin
                         dummy_cnt <= 16'd0;
+                        rep_cnt   <= 2'd0;
                         state_q   <= ST_VBID;
                     end
                 end
 
-                ST_VBID: state_q <= ST_MVID;
-                ST_MVID: state_q <= ST_MAUD;
-                ST_MAUD: state_q <= ST_MSA_START;
+                // DP 2.0 §2.2.1: VB-ID, Mvid and Maud are each transported
+                // four times regardless of lane count.
+                ST_VBID: begin
+                    if (rep_cnt == 2'd3) begin
+                        rep_cnt <= 2'd0;
+                        state_q <= ST_MVID;
+                    end else begin
+                        rep_cnt <= rep_cnt + 2'd1;
+                    end
+                end
+                ST_MVID: begin
+                    if (rep_cnt == 2'd3) begin
+                        rep_cnt <= 2'd0;
+                        state_q <= ST_MAUD;
+                    end else begin
+                        rep_cnt <= rep_cnt + 2'd1;
+                    end
+                end
+                ST_MAUD: begin
+                    if (rep_cnt == 2'd3) begin
+                        rep_cnt <= 2'd0;
+                        state_q <= ST_MSA_START;
+                    end else begin
+                        rep_cnt <= rep_cnt + 2'd1;
+                    end
+                end
 
                 ST_MSA_START: begin
                     msa_start <= 1'b1;

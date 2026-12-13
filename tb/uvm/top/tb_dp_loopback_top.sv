@@ -36,7 +36,7 @@ module tb_dp_loopback_top #(
     parameter int unsigned H_SYNC_WIDTH = H_SYNC,
     parameter int unsigned V_SYNC_WIDTH = V_SYNC,
     parameter logic [7:0]  MISC0       = 8'h00,
-    parameter logic [7:0]  VBID        = 8'h03,
+    parameter logic [7:0]  VBID        = 8'h01,
     parameter int unsigned CLKS_PER_PIXEL = 4,
     parameter int unsigned PPC            = 1,
     // Stream (pixel) rate is PPC pixels per pix_clk: 100MHz/CLKS_PER_PIXEL.
@@ -107,7 +107,10 @@ module tb_dp_loopback_top #(
         .m_axis_vid_tvalid(vout.tvalid), .m_axis_vid_tready(vout.tready),
         .m_axis_vid_tdata(vout.tdata[3*BPC-1:0]),
         .m_axis_vid_tuser(vout.tuser), .m_axis_vid_tlast(vout.tlast),
-        .tx_link_up(st.tx_link_up), .rx_link_up(st.rx_link_up),
+        .tx_link_up(st.tx_link_up), .tx_link_error(st.tx_link_error),
+        .tx_cfg_req(st.tx_cfg_req), .tx_cfg_rate_sel(st.tx_cfg_rate_sel),
+        .tx_cfg_lane_count(st.tx_cfg_lane_count),
+        .rx_link_up(st.rx_link_up),
         .training_pattern(st.training_pattern), .hpd(st.hpd),
         .tx_sym(st.tx_sym[LANES*10-1:0]), .tx_valid(st.tx_valid),
         .edid_valid(st.edid_valid), .edid_data(st.edid_data),
@@ -141,6 +144,8 @@ module tb_dp_loopback_top #(
         .sink_max_rate(st.sink_max_rate), .sink_max_lanes(st.sink_max_lanes),
         .sink_tps3(st.sink_tps3), .sink_tps4(st.sink_tps4),
         .vga_overflow(st.vga_overflow),
+        .rx_phy_fifo_overflow(st.rx_phy_fifo_overflow),
+        .rx_phy_fifo_level(st.rx_phy_fifo_level),
         .rx_misc0(st.rx_misc0),
         .rx_vbid(st.rx_vbid),
         .rx_msa_seen(st.rx_msa_seen),
@@ -169,6 +174,14 @@ module tb_dp_loopback_top #(
         .rx_sink_status(st.rx_sink_status),
         .rx_link_changed_ever(st.rx_link_changed_ever),
         .rx_coding_set(st.rx_coding_set)
+    );
+
+    dp_coding_check u_coding_check (
+        .clk  (clk),
+        .rst  (rst),
+        .start(1'b1),
+        .done (st.coding_done),
+        .fail (st.coding_fail)
     );
 
 `ifdef DUMP_FSDB

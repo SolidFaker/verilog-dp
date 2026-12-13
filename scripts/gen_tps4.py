@@ -2,8 +2,9 @@
 """Generate rtl/link/dp_tps_pkg.sv from the DP 2.0 TPS4 table text.
 
 Input: text extracted from DP 2.0 section 3.5.1.2.1 (one 10-bit symbol per line).
-The spec prints the symbols MSB-left with the LSB transmitted first; the RTL
-convention is bit 0 = first transmitted bit, so each value is bit-reversed.
+The spec prints the symbols MSB-left and states that the rightmost bit is
+transmitted first; the RTL uses bit 0 = first transmitted bit, so the printed
+value is used as-is.
 """
 import sys
 
@@ -17,9 +18,7 @@ def main() -> int:
         for line in f:
             s = line.strip()
             if len(s) == 10 and set(s) <= {"0", "1"}:
-                v = int(s, 2)
-                r = int(f"{v:010b}"[::-1], 2)
-                syms.append(r)
+                syms.append(int(s, 2))
     if len(syms) != 252:
         print(f"expected 252 symbols, got {len(syms)}", file=sys.stderr)
         return 1

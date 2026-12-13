@@ -79,14 +79,14 @@ module dp_aux_slave #(
     logic [15:0] reply_wait;
 
     logic [7:0]  edid_ptr;
-    logic [1:0]  edid_seg;
+    logic [7:0]  edid_seg;
     logic [7:0]  edid_addr;
     logic [7:0]  edid_data_raw;
     logic [7:0]  edid_data;
 
     dp_edid_rom u_edid (
         .addr (edid_addr),
-        .seg  (edid_seg),
+        .seg  (edid_seg[2:1]),
         .data (edid_data_raw)
     );
 
@@ -179,7 +179,7 @@ module dp_aux_slave #(
             dpcd_addr <= 20'h0;
             dpcd_wdata<= 8'h0;
             edid_ptr  <= 8'h0;
-            edid_seg  <= 2'd0;
+            edid_seg  <= 8'd0;
             edid_addr <= 8'h0;
             for (int unsigned i = 0; i < 16; i++) wr_buf[i] <= 8'h00;
             for (int unsigned i = 0; i < 17; i++) rsp_buf[i] <= 8'h00;
@@ -320,7 +320,7 @@ module dp_aux_slave #(
                                  (req_addr[7:0]  == 8'h30)  &&
                                  (req_len >= 5'd1)) begin
                         // EDID segment pointer (I2C address 0x30)
-                        edid_seg <= wr_buf[0][1:0];
+                        edid_seg <= wr_buf[0]; // segment value = segment << 1
                         rsp_cmd  <= 4'b0000; // I2C ACK + native ACK
                     end else begin
                         rsp_cmd  <= 4'b0100; // I2C NACK + native ACK

@@ -37,7 +37,7 @@ module dp_8b10b_enc #(
 
     // 组合：按 SPL 串行展开，保持符号间的 RD 依赖
     always_comb begin
-        rd          = disparity;
+        rd          = disp_rst ? 1'b0 : disparity;
         sym_d       = '0;
         k_err_d     = 1'b0;
         byte_s      = '0;
@@ -84,13 +84,13 @@ module dp_8b10b_enc #(
 
     // 时序：只寄存编码结果与 RD
     always_ff @(posedge clk) begin
-        if (rst || disp_rst) begin
+        if (rst) begin
             sym       <= '0;
             disparity <= 1'b0;
             k_err     <= 1'b0;
         end else begin
             sym       <= sym_d;
-            disparity <= disparity_d;
+            disparity <= disp_rst ? 1'b0 : disparity_d;
             k_err     <= k_err_d;
         end
     end

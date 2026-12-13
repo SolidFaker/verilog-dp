@@ -40,7 +40,7 @@ module dp_dpcd_slave (
     output logic [7:0]  link_coding_set,
     output logic        link_changed_ever,
 
-    // 链路训练状态（0x202/0x203/0x204/0x206/0x207/0x208-0x20B）
+    // 链路训练状态（0x202/0x203/0x204/0x206/0x207/0x210-0x217）
     input  logic [31:0] symbol_err_count,
     input  logic [11:0] lane_status,   // 每 lane 3 bit：{locked, eq, cr}
     input  logic        align_done,
@@ -87,6 +87,8 @@ module dp_dpcd_slave (
                 20'h00108: wr_ok = (wdata == 8'h01);
                 default:   wr_ok = 1'b1;
             endcase
+        end else if (addr == 20'h02005) begin
+            wr_ok = 1'b1; // LINK_SERVICE_IRQ_VECTOR_ESI0: write 1 to clear
         end
     end
 
@@ -95,7 +97,7 @@ module dp_dpcd_slave (
     assign cap_max_lanes     = cap_max_lanes_byte;
     assign cap_downspread    = cap_downspread_byte;
     assign cap_train_interval= mem[10'h00E];
-    assign sink_status       = {6'b0, link_changed_q, 1'b0};
+    assign sink_status       = {7'b0, align_done};
     assign link_coding_set   = mem[10'h108];
 
     assign link_bw_set          = mem[10'h100];
@@ -118,12 +120,18 @@ module dp_dpcd_slave (
             20'h00204: rdata = {status_updated_q, 6'b0, align_done};
             20'h00206: rdata = adjust_req[7:0];
             20'h00207: rdata = adjust_req[15:8];
-            20'h00205: rdata = {6'b0, link_changed_q, 1'b0};
-            20'h00208: rdata = symbol_err_count[7:0];
-            20'h00209: rdata = symbol_err_count[15:8];
-            20'h0020A: rdata = symbol_err_count[23:16];
-            20'h0020B: rdata = symbol_err_count[31:24];
-            default:   rdata = rdata;
+            20'h00205: rdata = {7'b0, align_done};
+            20'h00208, 20'h00209, 20'h0020A, 20'h0020B: rdata = 8'h00;
+            20'h00210: rdata = {1'b0, symbol_err_count[6:0]};
+            20'h00211: rdata = {symbol_err_count[7], 7'b0};
+            20'h00212: rdata = {1'b0, symbol_err_count[14:8]};
+            20'h00213: rdata = {symbol_err_count[15], 7'b0};
+            20'h00214: rdata = {1'b0, symbol_err_count[22:16]};
+            20'h00215: rdata = {symbol_err_count[23], 7'b0};
+            20'h00216: rdata = {1'b0, symbol_err_count[30:24]};
+            20'h00217: rdata = {symbol_err_count[31], 7'b0};
+            20'h02005: rdata = {6'b0, link_changed_q, 1'b0};
+            default:   ;
         endcase
     end
 
@@ -147,7 +155,7 @@ module dp_dpcd_slave (
             if (irq_changed || (align_done && !align_done_q)) begin
                 link_changed_q    <= 1'b1;
                 link_changed_ever <= 1'b1;
-            end else if (rd && (addr == 20'h00205)) begin
+            end else if (wr && wr_ok && (addr == 20'h02005) && wdata[1]) begin
                 link_changed_q <= 1'b0;
             end
         end
@@ -166,7 +174,7 @@ module dp_dpcd_slave (
             mem[10'h00E] <= 8'h01; // EQ 训练读间隔 4 ms
             mem[10'h200] <= 8'h01; // SINK_COUNT
             mem[10'h204] <= 8'h80; // LINK_STATUS_UPDATED
-        end else if (wr && wr_ok) begin
+        end else if (wr && wr_ok && (addr < 20'h00300)) begin
             mem[addr[9:0]] <= wdata;
         end
     end

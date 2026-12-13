@@ -22,7 +22,7 @@ module dp_8b10b_enc_lanes #(
 
     logic valid_q;
 
-    always_ff @(posedge clk or posedge rst) begin
+    always_ff @(posedge clk) begin
         if (rst) valid_q <= 1'b0;
         else     valid_q <= valid_in;
     end

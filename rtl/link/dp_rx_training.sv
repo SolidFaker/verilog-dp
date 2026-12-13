@@ -43,9 +43,9 @@ module dp_rx_training #(
     import dp_kcodes_pkg::*;
     import dp_tps_pkg::*;
 
-    localparam logic [7:0] D10_2 = 8'h52;
-    localparam logic [7:0] D11_6 = 8'h5E;
-    localparam logic [7:0] D30_3 = 8'hF3;
+    localparam logic [7:0] D10_2 = 8'h4A;
+    localparam logic [7:0] D11_6 = 8'hCB;
+    localparam logic [7:0] D30_3 = 8'h7E;
 
     localparam logic [15:0] CR_LOCK_16  = CR_LOCK_SYMS[15:0];
     localparam logic [15:0] EQ_LOCK_16  = EQ_LOCK_SYMS[15:0];
@@ -158,6 +158,7 @@ module dp_rx_training #(
     logic [15:0] err_cnt [0:LANES-1];
     logic [1:0]  adj_vs [0:LANES-1];
     logic [1:0]  adj_pe [0:LANES-1];
+    logic [3:0]  miss_cnt [0:LANES-1];
     logic [LANES-1:0] locked_q;
     logic [LANES-1:0] eq_q;
     logic [LANES-1:0] cr_q;
@@ -195,6 +196,7 @@ module dp_rx_training #(
                 err_cnt[l] <= 16'd0;
                 adj_vs[l]  <= 2'd0;
                 adj_pe[l]  <= 2'd0;
+                miss_cnt[l]<= 4'd0;
             end
             locked_q <= '0;
             eq_q     <= '0;
@@ -204,8 +206,9 @@ module dp_rx_training #(
 
             if (pattern_change) begin
                 for (int unsigned l = 0; l < LANES; l++) begin
-                    phase[l] <= 8'd0;
-                    run[l]   <= 16'd0;
+                    phase[l]    <= 8'd0;
+                    run[l]      <= 16'd0;
+                    miss_cnt[l] <= 4'd0;
                 end
                 if (pattern == 3'd1) begin
                     cr_q     <= '0;
@@ -244,6 +247,7 @@ module dp_rx_training #(
                                       rx_data[l*SPL*8 +: 8],
                                       rx_k[l*SPL],
                                       rx_code_err[l] | rx_disp_err[l])) begin
+                            miss_cnt[l] <= 4'd0;
                             if (run[l] != 16'hFFFF) begin
                                 run[l] <= run[l] + 16'd1;
                             end
@@ -262,14 +266,18 @@ module dp_rx_training #(
                                                    pattern_len(pattern));
                         end else begin
                             run[l] <= 16'd0;
-                            locked_q[l] <= 1'b0;
+                            if (miss_cnt[l] != 4'hF)
+                                miss_cnt[l] <= miss_cnt[l] + 4'd1;
+                            if ((miss_cnt[l] + 4'd1) >= 4'd8) begin
+                                locked_q[l] <= 1'b0;
+                                if (pattern == 3'd1) begin
+                                    cr_q[l] <= 1'b0;
+                                end else begin
+                                    eq_q[l] <= 1'b0;
+                                end
+                            end
                             if (err_cnt[l] != 16'hFFFF) begin
                                 err_cnt[l] <= err_cnt[l] + 16'd1;
-                            end
-                            if (pattern == 3'd1) begin
-                                cr_q[l] <= 1'b0;
-                            end else begin
-                                eq_q[l] <= 1'b0;
                             end
                             phase[l] <= phase_next(phase[l], MISMATCH_STEP,
                                                    pattern_len(pattern));

@@ -85,6 +85,21 @@ module dp_rx_video_core #(
 
     assign sr_detect_any = |sr_detect;
 
+    // SR confirmation: a single corrupted symbol must not look like the SR
+    // sequence.  The source sends SR,BF,BF,SR (or four consecutive SR on a
+    // spec-conformant source); require the 4-row window to match either.
+    logic [3:0] sr_hist;
+    logic [3:0] sr_win;
+    logic       sr_confirm;
+
+    assign sr_win     = {sr_hist[2:0], sr_detect_any};
+    assign sr_confirm = (sr_win == 4'b1001) || (&sr_win);
+
+    always_ff @(posedge clk) begin
+        if (rst) sr_hist <= 4'd0;
+        else if (rx_valid) sr_hist <= {sr_hist[2:0], sr_detect_any};
+    end
+
     // The TX scrambler -> RX descrambler path is 3 clocks (scramble, encode,
     // decode).  Start the RX LFSR three clocks after the TX LFSR so the XOR
     // masks line up.  This mirrors the legacy full-chain testbench.
@@ -111,7 +126,7 @@ module dp_rx_video_core #(
                 .clk     (clk),
                 .rst     (des_rst),
                 .enable  (1'b1),
-                .sr_reset(sr_detect[gl]),
+                .sr_reset(sr_detect[gl] && sr_confirm),
                 .data_in (rx_dec_data[gl*8 +: 8]),
                 .k_in    (rx_dec_k[gl]),
                 .data_out(des_data[gl*8 +: 8]),
@@ -173,17 +188,35 @@ module dp_rx_video_core #(
     assign line_bytes_eff = msa_seen ? line_bytes_calc[15:0]
                                      : LINE_BYTES[15:0];
 
-    assign blank_start = line_done && !blank_active_q &&
-                         (line_cnt == (v_active_eff - 16'd1));
+    // The last active line is followed by its per-line HBlank (VB-ID/Mvid/
+    // Maud/dummy/BE).  Start the VBlank parser only after that HBlank's BE so
+    // its first row is the vertical-blanking VB-ID, not the active-line one.
+    logic hblank_end;
+    assign blank_start = hblank_end && !blank_active_q &&
+                         (line_cnt >= v_active_eff);
+
+    // Once a confirmed SR sequence has opened the active-data path it stays
+    // open: a source is not required to send SR before every frame.  It is
+    // closed again by a NoVideoStream VB-ID (the idle pattern between
+    // frames), so idle rows are never counted as video.
+    // Only a NoVideoStream VB-ID that directly follows a BS row is the idle
+    // pattern; pixel data can also contain 0x09, so position matters.
+    logic prev_bs;
+    logic idle_vbid;
+    always_ff @(posedge clk) begin
+        if (rst) prev_bs <= 1'b0;
+        else if (row_valid_dec)
+            prev_bs <= (&des_k) && (des_data[7:0] == DP_CTRL_BS);
+    end
+    assign idle_vbid = row_valid_dec && !(&des_k) && des_data[0] &&
+                       des_data[3] && prev_bs;
 
     always_ff @(posedge clk) begin
         if (rst) begin
             video_sync <= 1'b0;
-        end else if (|sr_detect) begin
+        end else if (sr_confirm) begin
             video_sync <= 1'b1;
-        end else if (blank_done) begin
-            // Re-arm per frame: only the SR at the start of the next active
-            // frame may reopen the active-data path.
+        end else if (idle_vbid) begin
             video_sync <= 1'b0;
         end
     end
@@ -255,7 +288,10 @@ module dp_rx_video_core #(
     ) u_line_unpack (
         .clk             (clk),
         .rst             (rst),
-        .line_start      (1'b0),
+        // Hold the line parser in sync-reset whenever the active-data path is
+        // closed (idle pattern / retraining), so idle rows can never leak
+        // into the next frame's byte count.
+        .line_start      (!video_sync),
         .line_bytes      (line_bytes_eff),
         .sym             (des_data),
         .k               (des_k),
@@ -263,7 +299,8 @@ module dp_rx_video_core #(
         .row_bytes       (line_row_bytes),
         .row_len         (line_row_len),
         .row_bytes_valid (line_row_valid),
-        .line_done       (line_done_i)
+        .line_done       (line_done_i),
+        .hblank_end      (hblank_end)
     );
 
     assign row_bytes = line_row_bytes;

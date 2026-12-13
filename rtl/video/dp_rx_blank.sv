@@ -46,8 +46,11 @@ module dp_rx_blank #(
     typedef enum logic [3:0] {
         ST_IDLE,
         ST_VBID,
+        ST_VBID_R,
         ST_MVID,
+        ST_MVID_R,
         ST_MAUD,
+        ST_MAUD_R,
         ST_SS0,
         ST_SS1,
         ST_MSA,
@@ -58,6 +61,8 @@ module dp_rx_blank #(
     state_t state_q;
 
     logic [7:0] vbid_r, mvid_lo_r, maud_r;
+    logic [11:0] timeout_cnt;
+    logic [1:0]  rep_cnt;
     logic [7:0] msa_rows [0:3][0:40];
     logic       k_all;
     logic [5:0] row_idx;
@@ -164,6 +169,8 @@ module dp_rx_blank #(
             row_idx     <= 6'd0;
             msa_valid_r <= 1'b0;
             done_r      <= 1'b0;
+            timeout_cnt <= 12'd0;
+            rep_cnt     <= 2'd0;
         end else begin
             msa_valid_r <= 1'b0;
             done_r      <= 1'b0;
@@ -171,28 +178,73 @@ module dp_rx_blank #(
             case (state_q)
                 ST_IDLE: begin
                     if (start) begin
-                        state_q <= ST_VBID;
+                        timeout_cnt <= 12'd0;
+                        rep_cnt     <= 2'd0;
+                        state_q     <= ST_VBID;
                     end
                 end
 
                 ST_VBID: begin
+                    // Accept only a vertical-blanking VB-ID: bit0=1, and not
+                    // a NoVideoStream idle VB-ID (bit3=1).  Active-line HBlank
+                    // VB-IDs (bit0=0) are ignored so the parser can resync on
+                    // the real frame VB-ID.
+                    if (row_valid && !k_all) begin
+                        if (sym[0] && !sym[3]) begin
+                            vbid_r  <= sym[7:0];
+                            rep_cnt <= 2'd0;
+                            state_q <= ST_VBID_R;
+                        end
+                    end
+                end
+
+                // Skip the 3 remaining copies (VB-ID/Mvid/Maud are sent 4x).
+                ST_VBID_R: begin
                     if (row_valid) begin
-                        vbid_r  <= sym[7:0];
-                        state_q <= ST_MVID;
+                        if (rep_cnt == 2'd2) begin
+                            rep_cnt <= 2'd0;
+                            state_q <= ST_MVID;
+                        end else begin
+                            rep_cnt <= rep_cnt + 2'd1;
+                        end
                     end
                 end
 
                 ST_MVID: begin
                     if (row_valid) begin
                         mvid_lo_r <= sym[7:0];
-                        state_q   <= ST_MAUD;
+                        rep_cnt   <= 2'd0;
+                        state_q   <= ST_MVID_R;
+                    end
+                end
+
+                ST_MVID_R: begin
+                    if (row_valid) begin
+                        if (rep_cnt == 2'd2) begin
+                            rep_cnt <= 2'd0;
+                            state_q <= ST_MAUD;
+                        end else begin
+                            rep_cnt <= rep_cnt + 2'd1;
+                        end
                     end
                 end
 
                 ST_MAUD: begin
                     if (row_valid) begin
                         maud_r  <= sym[7:0];
-                        state_q <= ST_SS0;
+                        rep_cnt <= 2'd0;
+                        state_q <= ST_MAUD_R;
+                    end
+                end
+
+                ST_MAUD_R: begin
+                    if (row_valid) begin
+                        if (rep_cnt == 2'd2) begin
+                            rep_cnt <= 2'd0;
+                            state_q <= ST_SS0;
+                        end else begin
+                            rep_cnt <= rep_cnt + 2'd1;
+                        end
                     end
                 end
 
@@ -215,6 +267,19 @@ module dp_rx_blank #(
                             end
                             row_idx <= 6'd2;
                             state_q <= ST_MSA;
+                        end else if (!k_all) begin
+                            // Lone-SS fallback: the second SS was corrupted;
+                            // treat this data row as MSA row 2 and continue.
+                            for (int unsigned l = 0; l < LANES; l++) begin
+                                msa_rows[l][2] <= sym[l*8 +: 8];
+                            end
+                            row_idx <= 6'd3;
+                            state_q <= ST_MSA;
+                        end else if (sym[7:0] == DP_CTRL_BE) begin
+                            // Malformed MSA: abort this blank without updating
+                            // the timing; the previous MSA stays in effect.
+                            done_r  <= 1'b1;
+                            state_q <= ST_DONE;
                         end
                     end
                 end
@@ -247,6 +312,18 @@ module dp_rx_blank #(
 
                 default: state_q <= ST_IDLE;
             endcase
+
+            // Watchdog: a corrupted blank sequence must not stall the video
+            // path forever.  Abort after ~4k input rows (the VBlank sequence
+            // is well under 100 rows).
+            if ((state_q != ST_IDLE) && (state_q != ST_DONE)) begin
+                if (timeout_cnt == 12'hFFF) begin
+                    done_r  <= 1'b1;
+                    state_q <= ST_DONE;
+                end else if (row_valid) begin
+                    timeout_cnt <= timeout_cnt + 12'd1;
+                end
+            end
         end
     end
 

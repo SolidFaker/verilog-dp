@@ -126,7 +126,11 @@ module dp_aux_master #(
 
             case (state_q)
                 ST_IDLE: begin
-                    if (req_start) begin
+                    if (req_start && ((req_len > MAX_LEN[4:0]) ||
+                                      ((req_len == 5'd0) && req_write))) begin
+                        done_r  <= 1'b1;
+                        error_r <= 1'b1;
+                    end else if (req_start) begin
                         req_write_q <= req_write;
                         req_i2c_q   <= req_i2c;
                         req_addr_q  <= req_addr;
