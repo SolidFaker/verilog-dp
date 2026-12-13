@@ -30,6 +30,7 @@ module dp_rx_video_core #(
     output logic                    out_valid,
     output logic [LANES*3*BPC-1:0]  out_data,
     output logic [2:0]              out_count,
+    output logic                    pix_overflow,
 
     // Line-level debug/status
     output logic [LANES*8-1:0]      row_bytes,
@@ -320,7 +321,8 @@ module dp_rx_video_core #(
         .row_valid  (line_row_valid),
         .pixel_valid(out_valid),
         .pixel      (out_data),
-        .pixel_count(out_count)
+        .pixel_count(out_count),
+        .overflow   (pix_overflow)
     );
 
 endmodule

@@ -41,14 +41,18 @@ module dp_phy_intel #(
     output logic [LANES-1:0]     rx_code_err,
     output logic [LANES-1:0]     rx_disp_err,
     output logic                 rx_valid,
+    output logic [LANES*10-1:0]  rx_raw,   // TPS4 raw symbols (10-bit mode)
 
     // Native PHY RX
     input  logic [LANES*SPL*8-1:0] rx_parallel_data,
     input  logic [LANES*SPL-1:0]   rx_datak,
     input  logic [LANES*SPL-1:0]   rx_disperr,
     input  logic [LANES*SPL-1:0]   rx_errdetect,
+    input  logic [LANES*10-1:0]    rx_raw_data, // 10-bit TPS4 raw path
     output logic                   rx_8b10b_enable
 );
+
+    assign rx_raw = rx_raw_data;
 
     // ---------------------------------------------------------------------
     // TX mapping

@@ -113,6 +113,7 @@ module dp_loopback_top #(
     output logic                     vga_overflow,
     output logic                     rx_phy_fifo_overflow,
     output logic [4:0]               rx_phy_fifo_level,
+    output logic                     rx_pix_overflow,
 
     // EDID I2C-over-AUX read result (base + extension block)
     output logic                     edid_valid,
@@ -237,7 +238,7 @@ module dp_loopback_top #(
         .EQ_MAX_TRIES (EQ_MAX_TRIES)
     ) u_tx (
         .clk         (clk),
-        .rst         (rst),
+        .rst_in      (rst),
         .phy_clk    (phy_clk),
         .vid_pix_clk(vid_pix_clk),
         .vid_hsync  (vid_hsync),
@@ -316,7 +317,7 @@ module dp_loopback_top #(
         .PHY_CLK_HZ(PHY_CLK_HZ)
     ) u_rx (
         .clk         (clk),
-        .rst         (rst),
+        .rst_in      (rst),
         .rx_data     (rx_link_data),
         .rx_k        (rx_link_k),
         .rx_code_err (rx_link_code_err),
@@ -374,7 +375,8 @@ module dp_loopback_top #(
         .code_err    (),
         .disp_err    (),
         .phy_fifo_overflow(rx_phy_fifo_overflow),
-        .phy_fifo_level   (rx_phy_fifo_level)
+        .phy_fifo_level   (rx_phy_fifo_level),
+        .pix_overflow     (rx_pix_overflow)
     );
 
     assign link_policy_busy = policy_busy_tx;

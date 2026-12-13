@@ -39,7 +39,7 @@ module dp_rx_top #(
     parameter int unsigned HPD_IRQ_WIDTH_CLKS  = 75_000 // 0.75 ms @100MHz
 ) (
     input  logic                     clk,
-    input  logic                     rst,
+    input  logic                     rst_in,
 
     // Main link input: GT-decoded pre-8b/10b data/K (+ GT errors, raw TPS4)
     input  logic [LANES*8-1:0]       rx_data,
@@ -102,6 +102,7 @@ module dp_rx_top #(
     // PHY->core clock-domain FIFO health (sticky overflow, read-side level)
     output logic                     phy_fifo_overflow,
     output logic [4:0]               phy_fifo_level,
+    output logic                     pix_overflow,
 
     // Recovered MSA timing (registered): useful for sink-side timing regen
     output logic                     msa_seen,
@@ -124,6 +125,13 @@ module dp_rx_top #(
             $warning("dp_rx_top: phy_clk (%0d Hz) is faster than clk (%0d Hz); the PHY->core FIFO is not sized for sustained overflow",
                      PHY_CLK_HZ, LS_CLK_HZ);
     end
+
+    // Per-domain reset synchronizers (async assert, sync de-assert).
+    logic rst;      // clk domain
+    logic rst_phy;  // phy_clk domain (PHY->core FIFO write side)
+
+    dp_reset_sync u_rst_clk (.clk(clk),     .arst(rst_in), .srst(rst));
+    dp_reset_sync u_rst_phy (.clk(phy_clk), .arst(rst_in), .srst(rst_phy));
 
     // -------------------------------------------------------------------------
     // AUX PHY / slave / DPCD
@@ -277,13 +285,14 @@ module dp_rx_top #(
     logic [LANES-1:0]    core_rx_disp_err;
     logic [LANES*10-1:0] core_rx_raw;
     logic                core_rx_valid;
+    logic                core_pix_overflow;
 
     dp_async_fifo #(
         .WIDTH  (RX_FIFO_W),
         .ADDR_W (4)
     ) u_rx_phy_fifo (
         .wclk     (phy_clk),
-        .wrst     (rst),
+        .wrst     (rst_phy),
         .wr_en    (1'b1),
         .wr_data  ({rx_valid, rx_raw, rx_data, rx_k, rx_disp_err, rx_code_err}),
         .full     (),
@@ -297,6 +306,7 @@ module dp_rx_top #(
     );
 
     assign phy_fifo_level = rx_fifo_level[4:0];
+    assign pix_overflow    = core_pix_overflow;
 
     assign core_rx_code_err = rx_fifo_data[LANES-1:0];
     assign core_rx_disp_err = rx_fifo_data[2*LANES-1:LANES];
@@ -443,6 +453,7 @@ module dp_rx_top #(
         .out_valid  (core_out_valid),
         .out_data   (core_out_data),
         .out_count  (core_out_count),
+        .pix_overflow(core_pix_overflow),
         .row_bytes  (),
         .row_len    (),
         .row_valid  (),

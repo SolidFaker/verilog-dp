@@ -20,7 +20,8 @@ module dp_vga_in #(
 ) (
     input  logic              core_clk,
     input  logic              pix_clk,
-    input  logic              rst,
+    input  logic              rst_core,  // core_clk domain
+    input  logic              rst_pix,   // pix_clk domain
     input  logic              enable,     // core-domain video enable
 
     input  logic              hsync,
@@ -58,13 +59,13 @@ module dp_vga_in #(
         .ADDR_W (ADDR_W)
     ) u_fifo (
         .wclk     (pix_clk),
-        .wrst     (rst),
+        .wrst     (rst_pix),
         .wr_en    (de),
         .wr_data  ({pix_cnt, pixel}),
         .full     (fifo_full),
         .overflow (fifo_ovf),
         .rclk     (core_clk),
-        .rrst     (rst),
+        .rrst     (rst_core),
         .rd_en    (fifo_rd),
         .rd_data  (fifo_data),
         .empty    (fifo_empty),
@@ -86,8 +87,8 @@ module dp_vga_in #(
     logic enable_pix_w1, enable_pix_w2;
     logic overflow_pix;
 
-    always_ff @(posedge pix_clk or posedge rst) begin
-        if (rst) begin
+    always_ff @(posedge pix_clk or posedge rst_pix) begin
+        if (rst_pix) begin
             enable_pix_w1 <= 1'b0;
             enable_pix_w2 <= 1'b0;
         end else begin
@@ -96,8 +97,8 @@ module dp_vga_in #(
         end
     end
 
-    always_ff @(posedge pix_clk or posedge rst) begin
-        if (rst || !enable_pix_w2) begin
+    always_ff @(posedge pix_clk or posedge rst_pix) begin
+        if (rst_pix || !enable_pix_w2) begin
             vsync_d      <= 1'b1; // VGA VSYNC active-low; idle level is high
             de_d         <= 1'b0;
             pending      <= 1'b0;
@@ -116,8 +117,8 @@ module dp_vga_in #(
         end
     end
 
-    always_ff @(posedge pix_clk or posedge rst) begin
-        if (rst)
+    always_ff @(posedge pix_clk or posedge rst_pix) begin
+        if (rst_pix)
             overflow_pix <= 1'b0;
         else if (de && fifo_full)
             overflow_pix <= 1'b1;
@@ -129,8 +130,8 @@ module dp_vga_in #(
     logic ft_w1, ft_w2, ft_w3;
     logic ovf_w1, ovf_w2;
 
-    always_ff @(posedge core_clk or posedge rst) begin
-        if (rst) begin
+    always_ff @(posedge core_clk or posedge rst_core) begin
+        if (rst_core) begin
             ft_w1 <= 1'b0;
             ft_w2 <= 1'b0;
             ft_w3 <= 1'b0;

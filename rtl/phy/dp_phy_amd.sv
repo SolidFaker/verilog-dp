@@ -50,12 +50,14 @@ module dp_phy_amd #(
     output logic [LANES-1:0]     rx_code_err,
     output logic [LANES-1:0]     rx_disp_err,
     output logic                 rx_valid,
+    output logic [LANES*10-1:0]  rx_raw,   // TPS4 raw symbols (10-bit mode)
 
     // GT RX user interface
     input  logic [LANES*SPL*8-1:0] gtwiz_userdata_rx_out,
     input  logic [LANES*SPL*2-1:0] rxctrl0_out, // K character
     input  logic [LANES*SPL*2-1:0] rxctrl1_out, // disparity error
     input  logic [LANES*SPL*2-1:0] rxctrl2_out, // not-in-table / code error
+    input  logic [LANES*10-1:0]    gtwiz_rawdata_rx_out, // 10-bit raw TPS4 path
     output logic [LANES-1:0]       rxpolarity_in
 );
 
@@ -120,6 +122,8 @@ module dp_phy_amd #(
             end
         end
     endgenerate
+
+    assign rx_raw = gtwiz_rawdata_rx_out;
 
     dp_phy_rx_adapter #(
         .LANES (LANES)

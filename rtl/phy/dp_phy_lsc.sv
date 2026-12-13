@@ -37,10 +37,18 @@ module dp_phy_lsc #(
     output logic [LANES-1:0]     rx_code_err,
     output logic [LANES-1:0]     rx_disp_err,
     output logic                 rx_valid,
+    output logic [LANES*10-1:0]  rx_raw,   // TPS4 raw symbols (10-bit mode)
 
     // LSC RX channel (80 bits per lane)
     input  logic [LANES*80-1:0]  mpcs_rx_ch_dout
 );
+
+    // TPS4 raw mode: the first 10 bits of each lane's 80-bit channel.
+    generate
+        for (genvar l = 0; l < LANES; l++) begin : g_rx_raw
+            assign rx_raw[l*10 +: 10] = mpcs_rx_ch_dout[l*80 +: 10];
+        end
+    endgenerate;
 
     // ---------------------------------------------------------------------
     // TX mapping

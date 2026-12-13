@@ -14,7 +14,10 @@ module dp_link_policy #(
     parameter int unsigned CLK_HZ = 100_000_000,
     parameter int unsigned RD_SCALE = 1,
     parameter int unsigned CR_MAX_TRIES = 5,
-    parameter int unsigned EQ_MAX_TRIES = 5
+    parameter int unsigned EQ_MAX_TRIES = 5,
+    // The video datapath is built for a fixed lane count, so runtime lane
+    // reduction is disabled by default; rate fallback still applies.
+    parameter bit          ALLOW_LANE_FALLBACK = 1'b0
 ) (
     input  logic         clk,
     input  logic         rst,
@@ -207,7 +210,7 @@ module dp_link_policy #(
                     if (rate_q != 2'd0) begin
                         rate_q  <= rate_q - 2'd1;
                         state_q <= ST_CFG;
-                    end else if (lane_q > 3'd1) begin
+                    end else if (ALLOW_LANE_FALLBACK && (lane_q > 3'd1)) begin
                         lane_q  <= lane_q >> 1;
                         rate_q  <= max_rate_q;
                         state_q <= ST_CFG;

@@ -23,7 +23,10 @@ module dp_rx_pixel_unpack_ml #(
 
     output logic                    pixel_valid,
     output logic [LANES*3*BPC-1:0]  pixel,
-    output logic [2:0]              pixel_count
+    output logic [2:0]              pixel_count,
+
+    // Sticky: a data row was dropped because the internal FIFO was full.
+    output logic                    overflow
 );
 
     localparam int unsigned PIXEL_W        = 3 * BPC;
@@ -63,6 +66,9 @@ module dp_rx_pixel_unpack_ml #(
 
     logic [STREAM_W-1:0] lane_stream [0:LANES-1];
     logic [2:0]          count_min;
+
+    logic overflow_r;
+    assign overflow = overflow_r;
 
     assign full    = (count == CNT_W'(FIFO_DEPTH));
     assign empty   = (count == '0);
@@ -105,7 +111,10 @@ module dp_rx_pixel_unpack_ml #(
     // FIFO 写侧
     always_ff @(posedge clk) begin
         if (rst) begin
-            wr_ptr <= '0;
+            wr_ptr    <= '0;
+            overflow_r <= 1'b0;
+        end else if (row_valid && full && !fifo_rd) begin
+            overflow_r <= 1'b1;
         end else if (fifo_wr) begin
             fifo_bytes[wr_ptr] <= row_bytes;
             fifo_len[wr_ptr]   <= row_len;

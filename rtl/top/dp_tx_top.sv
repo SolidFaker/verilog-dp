@@ -47,7 +47,7 @@ module dp_tx_top #(
     parameter int unsigned EQ_MAX_TRIES  = 5
 ) (
     input  logic                     clk,
-    input  logic                     rst,
+    input  logic                     rst_in,
 
     // Native VGA timing video input (DE pixel rate = 1 per ce)
     input  logic                     phy_clk,
@@ -118,6 +118,17 @@ module dp_tx_top #(
 );
 
     // -------------------------------------------------------------------------
+    // Per-domain reset synchronizers (async assert, sync de-assert)
+    // -------------------------------------------------------------------------
+    logic rst;      // clk domain (control/AUX/policy)
+    logic rst_phy;  // phy_clk domain (video/training)
+    logic rst_pix;  // vid_pix_clk domain (VGA capture)
+
+    dp_reset_sync u_rst_clk (.clk(clk),         .arst(rst_in), .srst(rst));
+    dp_reset_sync u_rst_phy (.clk(phy_clk),     .arst(rst_in), .srst(rst_phy));
+    dp_reset_sync u_rst_pix (.clk(vid_pix_clk), .arst(rst_in), .srst(rst_pix));
+
+    // -------------------------------------------------------------------------
     // Native VGA timing -> elastic FIFO -> video core
     // -------------------------------------------------------------------------
     logic                 vid_valid;
@@ -131,8 +142,8 @@ module dp_tx_top #(
 
     // video_enable crosses into the PHY/video clock domain.
     logic video_enable_phy1, video_enable_phy2;
-    always_ff @(posedge phy_clk or posedge rst) begin
-        if (rst) begin
+    always_ff @(posedge phy_clk or posedge rst_phy) begin
+        if (rst_phy) begin
             video_enable_phy1 <= 1'b0;
             video_enable_phy2 <= 1'b0;
         end else begin
@@ -148,7 +159,8 @@ module dp_tx_top #(
     ) u_vga_in (
         .core_clk   (phy_clk),
         .pix_clk    (vid_pix_clk),
-        .rst        (rst),
+        .rst_core   (rst),
+        .rst_pix    (rst_pix),
         .enable     (video_enable_phy2),
         .hsync      (vid_hsync),
         .vsync      (vid_vsync),
@@ -172,7 +184,7 @@ module dp_tx_top #(
     // Reset the video datapath while the link is training/not enabled.
     // SR insertion after re-enable re-aligns the scrambler/RD path.
     logic video_rst_phy;
-    assign video_rst_phy = rst || !video_enable_phy2;
+    assign video_rst_phy = rst_phy || !video_enable_phy2;
 
     // -------------------------------------------------------------------------
     // Video core
@@ -736,8 +748,8 @@ module dp_tx_top #(
     logic [2:0] policy_pattern_phy, lane_count_phy;
     logic [2:0] pp_s1, pp_s2, pp_stable;
     logic [2:0] lc_s1, lc_s2, lc_stable;
-    always_ff @(posedge phy_clk or posedge rst) begin
-        if (rst) begin
+    always_ff @(posedge phy_clk or posedge rst_phy) begin
+        if (rst_phy) begin
             pp_s1 <= 3'd0; pp_s2 <= 3'd0; pp_stable <= 3'd0;
             lc_s1 <= 3'd1; lc_s2 <= 3'd1; lc_stable <= 3'd1;
         end else begin
@@ -758,7 +770,7 @@ module dp_tx_top #(
         .SPL   (1)
     ) u_training (
         .clk       (phy_clk),
-        .rst       (rst),
+        .rst       (rst_phy),
         .pattern   (policy_pattern_phy),
         .lane_count(lane_count_phy),
         .start     (1'b0),
