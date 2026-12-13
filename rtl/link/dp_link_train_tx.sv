@@ -334,7 +334,7 @@ module dp_link_train_tx #(
                     if (cr_ok) begin
                         tries  <= 4'd0;
                         state_q <= ST_WR_EQ;
-                    end else if (tries >= CR_MAX_4) begin
+                    end else if (tries >= (CR_MAX_4 - 4'd1)) begin
                         abort_q <= 1'b1;
                         state_q <= ST_WR_OFF;
                     end else begin
@@ -410,7 +410,7 @@ module dp_link_train_tx #(
                     if (eq_ok) begin
                         abort_q <= 1'b0;
                         state_q <= ST_WR_OFF;
-                    end else if (tries >= EQ_MAX_4) begin
+                    end else if (tries >= (EQ_MAX_4 - 4'd1)) begin
                         abort_q <= 1'b1;
                         state_q <= ST_WR_OFF;
                     end else begin

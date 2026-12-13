@@ -19,6 +19,8 @@ class dp_rate_sweep_test extends dp_base_test;
     endfunction
 
     task automatic retrain();
+        // Respect the 2 ms minimum spacing between IRQ_HPD pulses.
+        repeat (250_000) @(posedge vout.clk);
         @(negedge vout.clk); st.irq_req = 1'b1;
         @(negedge vout.clk); st.irq_req = 1'b0;
         wait (st.tx_link_up == 1'b0);

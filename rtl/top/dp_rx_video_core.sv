@@ -329,6 +329,8 @@ module dp_rx_video_core #(
         .clk        (clk),
         // Flush any residual idle bytes once per confirmed video start.
         .rst        (rst || video_start_pix),
+        .line_bytes (line_bytes_eff),
+        .line_start (video_start_pix),
         .row_bytes  (line_row_bytes),
         .row_len    (line_row_len),
         .row_valid  (line_row_valid),

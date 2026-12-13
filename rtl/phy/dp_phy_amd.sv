@@ -39,6 +39,7 @@ module dp_phy_amd #(
     output logic [LANES*SPL*2-1:0] txctrl1_in, // disparity control
     output logic [LANES*SPL*2-1:0] txctrl2_in, // K character
     output logic [LANES*10-1:0]    tx_raw_data,
+    output logic [LANES*10-1:0]    gtwiz_rawdata_tx_in, // 10-bit TPS4 raw
     output logic                   tx8b10ben,
     output logic [LANES-1:0]       txpolarity_in,
 
@@ -88,6 +89,7 @@ module dp_phy_amd #(
     );
 
     assign tx_raw_data  = phy_raw;
+    assign gtwiz_rawdata_tx_in = phy_raw;
     assign tx8b10ben    = ~phy_raw_sel; // 1 = GT internal 8b/10b encoder
     assign txpolarity_in = '0;
 

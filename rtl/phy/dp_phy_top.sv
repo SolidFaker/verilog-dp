@@ -13,6 +13,8 @@
 module dp_phy_top #(
     parameter int unsigned LANES = 4
 ) (
+    // clk/rst are reserved for future registered adapters; the current
+    // TX/RX adapters are purely combinational.
     input  logic                    clk,
     input  logic                    rst,
 

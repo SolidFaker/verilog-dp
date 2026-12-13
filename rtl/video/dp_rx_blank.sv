@@ -163,6 +163,14 @@ module dp_rx_blank #(
         end
     end
 
+    // Basic MSA plausibility: active area must fit in the totals and the
+    // stream-clock ratio must be non-zero.  Invalid MSAs are ignored so the
+    // core keeps the previous timing instead of adopting corrupt values.
+    logic msa_ok;
+    assign msa_ok = (ext_h_total > ext_h_width) &&
+                    (ext_v_total > ext_v_height) &&
+                    (ext_nvid != 24'd0) && (ext_mvid != 24'd0);
+
     always_ff @(posedge clk) begin
         if (rst) begin
             state_q     <= ST_IDLE;
@@ -297,7 +305,7 @@ module dp_rx_blank #(
                         end
 
                         if (k_all && (sym[7:0] == DP_CTRL_SE)) begin
-                            msa_valid_r <= 1'b1;
+                            if (msa_ok) msa_valid_r <= 1'b1;
                             state_q     <= ST_BE;
                         end else if (row_idx < 6'd40) begin
                             row_idx <= row_idx + 6'd1;

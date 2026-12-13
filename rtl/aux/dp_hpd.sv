@@ -11,7 +11,9 @@ module dp_hpd #(
     parameter int unsigned DEBOUNCE_CLKS   = 1000,
     parameter int unsigned IRQ_MIN_CLKS    = 100,
     parameter int unsigned IRQ_MAX_CLKS    = 100000,
-    parameter int unsigned IRQ_WIDTH_CLKS  = 100000
+    parameter int unsigned IRQ_WIDTH_CLKS  = 100000,
+    // Minimum spacing between consecutive IRQ_HPD pulses (DP spec: >=2 ms).
+    parameter int unsigned IRQ_COOLDOWN_CLKS = 200000
 ) (
     input  logic clk,
     input  logic rst,
@@ -99,6 +101,7 @@ module dp_hpd #(
 
     // 宿端 IRQ 低脉冲
     logic [31:0] irq_width_cnt;
+    logic [31:0] cooldown_cnt;
     logic        irq_active;
     logic        irq_req_q;
 
@@ -106,20 +109,27 @@ module dp_hpd #(
         if (rst) begin
             irq_active    <= 1'b0;
             irq_width_cnt <= 32'd0;
+            cooldown_cnt  <= 32'd0;
             irq_req_q     <= 1'b0;
             hpd_out       <= 1'b1; // 宿端上电 HPD 高
         end else begin
             irq_req_q <= irq_req;
 
+            if (cooldown_cnt != 32'd0) begin
+                cooldown_cnt <= cooldown_cnt - 32'd1;
+            end
+
             if (role_sink) begin
-                if (irq_req && !irq_req_q && !irq_active) begin
+                if (irq_req && !irq_req_q && !irq_active &&
+                    (cooldown_cnt == 32'd0)) begin
                     irq_active    <= 1'b1;
                     irq_width_cnt <= 32'd0;
                     hpd_out       <= 1'b0;
                 end else if (irq_active) begin
                     if (irq_width_cnt >= IRQ_WIDTH_CLKS) begin
-                        irq_active <= 1'b0;
-                        hpd_out    <= 1'b1;
+                        irq_active   <= 1'b0;
+                        hpd_out      <= 1'b1;
+                        cooldown_cnt <= IRQ_COOLDOWN_CLKS;
                     end else begin
                         irq_width_cnt <= irq_width_cnt + 32'd1;
                     end

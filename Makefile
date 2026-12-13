@@ -102,7 +102,25 @@ RTL_SRC = $(RTL_DEFS) rtl/coding/dp_scrambler_pkg.sv rtl/coding/dp_scrambler.sv 
 TB_SRC = tb/models/dp_gt_model.sv tb/top/dp_loopback_top.sv \
          tb/models/dp_8b10b_golden_pkg.sv tb/models/dp_coding_check.sv
 
-RTL_TOP_SRC = $(RTL_SRC) $(TB_SRC)
+
+# Optional feature modules (not instantiated by the default top).  They are
+# compiled so their syntax and package dependencies stay verified.
+OPTIONAL_SRC = rtl/audio/dp_audio_pkg.sv rtl/audio/dp_audio_clk_rec.sv \
+               rtl/audio/dp_rx_audio_sdp.sv rtl/audio/dp_rx_audio_sdp_1lane.sv \
+               rtl/audio/dp_rx_audio_sdp_2lane.sv rtl/audio/dp_tx_audio_infoframe.sv \
+               rtl/audio/dp_tx_audio_sdp.sv rtl/audio/dp_tx_audio_sdp_1lane.sv \
+               rtl/audio/dp_tx_audio_sdp_2lane.sv rtl/audio/dp_tx_audio_stream.sv \
+               rtl/audio/dp_tx_audio_timestamp.sv \
+               rtl/video/dp_video_timing_pkg.sv rtl/video/dp_vtg.sv \
+               rtl/video/dp_rx_deskew.sv rtl/video/dp_rx_line_unpack.sv \
+               rtl/video/dp_rx_pixel_unpack.sv rtl/video/dp_rx_vsc_sdp.sv \
+               rtl/video/dp_rx_ycbcr420_combine.sv rtl/video/dp_rx_ycbcr420_unpack_ml.sv \
+               rtl/video/dp_rx_ycbcr422_unpack_ml.sv rtl/video/dp_ssc_model.sv \
+               rtl/video/dp_tx_skew.sv rtl/video/dp_tx_tu_pack_dyn.sv \
+               rtl/video/dp_tx_vsc_sdp.sv rtl/video/dp_tx_ycbcr420_pack.sv \
+               rtl/video/dp_tx_ycbcr422_pack.sv
+
+RTL_TOP_SRC = $(RTL_SRC) $(TB_SRC) $(OPTIONAL_SRC)
 
 # -----------------------------------------------------------------------------
 # Build/run

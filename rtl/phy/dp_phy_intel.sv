@@ -33,6 +33,7 @@ module dp_phy_intel #(
     output logic [LANES*SPL-1:0]   tx_disp_ctl,
     output logic [LANES*SPL-1:0]   tx_disp_val,
     output logic [LANES*10-1:0]    tx_raw_data,
+    output logic [LANES*10-1:0]    tx_raw_userdata, // 10-bit TPS4 raw
     output logic                   tx_8b10b_enable,
 
     // DP IP RX side (pre-8b/10b)
@@ -52,6 +53,7 @@ module dp_phy_intel #(
     output logic                   rx_8b10b_enable
 );
 
+    assign tx_raw_userdata = tx_raw_data;
     assign rx_raw = rx_raw_data;
 
     // ---------------------------------------------------------------------

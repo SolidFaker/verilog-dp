@@ -159,7 +159,7 @@ module dp_tx_top #(
     ) u_vga_in (
         .core_clk   (phy_clk),
         .pix_clk    (vid_pix_clk),
-        .rst_core   (rst),
+        .rst_core   (rst_phy),
         .rst_pix    (rst_pix),
         .enable     (video_enable_phy2),
         .hsync      (vid_hsync),
@@ -251,7 +251,8 @@ module dp_tx_top #(
         .DEBOUNCE_CLKS  (CLK_HZ / 500),
         .IRQ_MIN_CLKS   (CLK_HZ / 2000),
         .IRQ_MAX_CLKS   (CLK_HZ / 500),
-        .IRQ_WIDTH_CLKS (100000)
+        .IRQ_WIDTH_CLKS (100000),
+        .IRQ_COOLDOWN_CLKS (CLK_HZ / 500) // 2 ms
     ) u_hpd (
         .clk        (clk),
         .rst        (rst),

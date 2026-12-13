@@ -21,6 +21,8 @@ class dp_symbol_err_test extends dp_base_test;
 
     virtual task run_stimulus();
         dp_vga_frame_seq seq;
+        logic [7:0] dpcd_cnt;
+        logic       dpcd_err;
 
         wait_link_and_edid();
         st.link_err_inject = 2'd3; // corrupt symbols only while video is enabled
@@ -38,6 +40,22 @@ class dp_symbol_err_test extends dp_base_test;
                  "main link dropped on video-domain symbol errors");
         dp_check(st.rx_sym_err != 32'd0,
                  "symbol-error counters did not increment");
+
+        // The same count must be visible in DPCD SYMBOL_ERROR_COUNT_LANE0
+        // (0x210/0x211), not just in the internal status.
+        st.dpcd_wr_addr = 20'h00210;
+        st.dpcd_rd      = 1'b1;
+        st.dpcd_i2c     = 1'b0;
+        @(negedge vout.clk); st.dpcd_wr_start = 1'b1;
+        @(negedge vout.clk); st.dpcd_wr_start = 1'b0;
+        wait (st.dpcd_wr_done);
+        repeat (2) @(posedge vout.clk);
+        dpcd_cnt = st.dpcd_rdata;
+        dpcd_err = st.dpcd_wr_error;
+        st.dpcd_rd = 1'b0;
+        dp_check(!dpcd_err, "DPCD 0x210 read failed");
+        dp_check(dpcd_cnt != 8'h00,
+                 $sformatf("DPCD 0x210 lane0 count is zero (%h)", dpcd_cnt));
         `uvm_info("SYM_ERR",
                   $sformatf("symbol_error_count=%h", st.rx_sym_err), UVM_NONE)
         st.link_err_inject = 2'd0;

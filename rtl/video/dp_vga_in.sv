@@ -120,7 +120,9 @@ module dp_vga_in #(
     always_ff @(posedge pix_clk or posedge rst_pix) begin
         if (rst_pix)
             overflow_pix <= 1'b0;
-        else if (de && fifo_full)
+        else if (!enable_pix_w2)
+            overflow_pix <= 1'b0; // fresh status on the next video enable
+        else if ((de && fifo_full) || fifo_ovf)
             overflow_pix <= 1'b1;
     end
 
