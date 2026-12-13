@@ -49,6 +49,8 @@ module dp_rx_top #(
     input  logic [LANES*10-1:0]      rx_raw,
     input  logic                     rx_valid,
     input  logic                     phy_clk,
+    // Asserted by the board PHY when all lanes are channel-bonded/deskewed.
+    input  logic                     phy_lanes_aligned,
 
     // AUX / HPD (board side)
     input  logic                     aux_rx,
@@ -121,9 +123,12 @@ module dp_rx_top #(
 );
 
     initial begin
-        if (PHY_CLK_HZ > LS_CLK_HZ)
-            $warning("dp_rx_top: phy_clk (%0d Hz) is faster than clk (%0d Hz); the PHY->core FIFO is not sized for sustained overflow",
-                     PHY_CLK_HZ, LS_CLK_HZ);
+        // Review option B: the RX symbol path is clocked by clk, so the PHY
+        // clock must match.  Enforce it at elaboration rather than risking
+        // silent FIFO overflow on a real GT.
+        if (PHY_CLK_HZ != LS_CLK_HZ)
+            $error("dp_rx_top: PHY_CLK_HZ (%0d) must equal LS_CLK_HZ (%0d) for the clk-domain RX core",
+                   PHY_CLK_HZ, LS_CLK_HZ);
     end
 
     // Per-domain reset synchronizers (async assert, sync de-assert).
@@ -132,6 +137,11 @@ module dp_rx_top #(
 
     dp_reset_sync u_rst_clk (.clk(clk),     .arst(rst_in), .srst(rst));
     dp_reset_sync u_rst_phy (.clk(phy_clk), .arst(rst_in), .srst(rst_phy));
+
+    // The IP does not perform lane deskew itself; it relies on the GT's
+    // channel bonding and requires the explicit PHY alignment indication.
+    logic align_done_eff;
+    assign align_done_eff = align_done && phy_lanes_aligned;
 
     // -------------------------------------------------------------------------
     // AUX PHY / slave / DPCD
@@ -244,7 +254,7 @@ module dp_rx_top #(
         .link_coding_set     (dpcd_coding_set),
         .link_changed_ever   (dpcd_link_changed_ever),
         .lane_status         (lane_status),
-        .align_done          (align_done),
+        .align_done          (align_done_eff),
         .adjust_req          (adjust_req)
     );
 
@@ -351,9 +361,9 @@ module dp_rx_top #(
             else if (link_loss_cnt != LINK_LOSS_CLKS)
                 link_loss_cnt <= link_loss_cnt + 17'd1;
 
-            if (!align_done || (link_loss_cnt >= LINK_LOSS_CLKS))
+            if (!align_done_eff || (link_loss_cnt >= LINK_LOSS_CLKS))
                 link_up_q <= 1'b0;
-            else if (align_done)
+            else if (align_done_eff)
                 link_up_q <= 1'b1;
         end
     end

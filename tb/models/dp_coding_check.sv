@@ -211,6 +211,95 @@ module dp_coding_check (
         end
     endtask
 
+    function automatic logic [5:0] rev6(input logic [5:0] v);
+        return {v[0], v[1], v[2], v[3], v[4], v[5]};
+    endfunction
+
+    function automatic logic [3:0] rev4(input logic [3:0] v);
+        return {v[0], v[1], v[2], v[3]};
+    endfunction
+
+    // Canonical 5b/6b code (abcdei) from ANSI INCITS 230 / DP 2.0 Table 2-6.
+    function automatic logic [5:0] canon6(input int unsigned low, input int unsigned rd);
+        case (low)
+            0:  return rd ? 6'b011000 : 6'b100111;
+            1:  return rd ? 6'b100010 : 6'b011101;
+            2:  return rd ? 6'b010010 : 6'b101101;
+            3:  return 6'b110001;
+            4:  return rd ? 6'b001010 : 6'b110101;
+            5:  return 6'b101001;
+            6:  return 6'b011001;
+            7:  return rd ? 6'b000111 : 6'b111000;
+            8:  return rd ? 6'b000110 : 6'b111001;
+            9:  return 6'b100101;
+            10: return 6'b010101;
+            11: return 6'b110100;
+            12: return 6'b001101;
+            13: return 6'b101100;
+            14: return 6'b011100;
+            15: return rd ? 6'b101000 : 6'b010111;
+            16: return rd ? 6'b100100 : 6'b011011;
+            17: return 6'b100011;
+            18: return 6'b010011;
+            19: return 6'b110010;
+            20: return 6'b001011;
+            21: return 6'b101010;
+            22: return 6'b011010;
+            23: return rd ? 6'b000101 : 6'b111010;
+            24: return rd ? 6'b001100 : 6'b110011;
+            25: return 6'b100110;
+            26: return 6'b010110;
+            27: return rd ? 6'b001001 : 6'b110110;
+            28: return 6'b001110;
+            29: return rd ? 6'b010001 : 6'b101110;
+            30: return rd ? 6'b100001 : 6'b011110;
+            default: return rd ? 6'b010100 : 6'b101011;
+        endcase
+    endfunction
+
+    // Canonical 3b/4b code (fghj); rd is the RD entering the 4b block.
+    function automatic logic [3:0] canon4(input int unsigned high, input int unsigned rd);
+        case (high)
+            0: return rd ? 4'b0100 : 4'b1011;
+            1: return 4'b1001;
+            2: return 4'b0101;
+            3: return rd ? 4'b0011 : 4'b1100;
+            4: return rd ? 4'b0010 : 4'b1101;
+            5: return 4'b1010;
+            6: return 4'b0110;
+            default: return rd ? 4'b0001 : 4'b1110;
+        endcase
+    endfunction
+
+    task automatic canonical_checks();
+        logic [5:0] c6;
+        logic [3:0] c4;
+        // All 64 5b/6b entries.
+        for (int unsigned low = 0; low < 32; low++) begin
+            for (int unsigned rd = 0; rd < 2; rd++) begin
+                enc_only(rd[0], 1'b0, low[7:0]);
+                c6 = enc_sym[5:0];
+                if (c6 !== rev6(canon6(low, rd)))
+                    fail_msg($sformatf("canonical 6b low=%0d rd=%0d got=%02h exp=%02h",
+                                       low, rd, c6, rev6(canon6(low, rd))));
+            end
+        end
+        // 3b/4b normal entries (high3 0..6).  low5=3 has rd_after=0,
+        // low5=0 has rd_after=1, selecting both RD inputs.
+        for (int unsigned high = 0; high < 7; high++) begin
+            enc_only(1'b0, 1'b0, {high[2:0], 5'd3});
+            c4 = enc_sym[9:6];
+            if (c4 !== rev4(canon4(high, 0)))
+                fail_msg($sformatf("canonical 4b high=%0d rd=0 got=%01h exp=%01h",
+                                   high, c4, rev4(canon4(high, 0))));
+            enc_only(1'b0, 1'b0, {high[2:0], 5'd0});
+            c4 = enc_sym[9:6];
+            if (c4 !== rev4(canon4(high, 1)))
+                fail_msg($sformatf("canonical 4b high=%0d rd=1 got=%01h exp=%01h",
+                                   high, c4, rev4(canon4(high, 1))));
+        end
+    endtask
+
     task automatic dec_set_rd(input logic rd);
         @(negedge clk);
         dec_rd_rst  = 1'b1;
@@ -278,6 +367,7 @@ module dp_coding_check (
             fail_msg("decoder accepted 10'h3FF");
 
         structural_checks();
+        canonical_checks();
 
         done = 1'b1;
         if (!fail) $display("DP_CODING_CHECK: PASS");

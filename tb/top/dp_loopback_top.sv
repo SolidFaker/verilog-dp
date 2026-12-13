@@ -325,6 +325,7 @@ module dp_loopback_top #(
         .rx_raw      (rx_link_raw),
         .rx_valid    (rx_link_dec_valid),
         .phy_clk     (phy_clk),
+        .phy_lanes_aligned (1'b1), // GT model: all lanes bonded
         .aux_rx      (aux_bus),
         .aux_tx      (rx_aux_tx),
         .aux_oe      (rx_aux_oe),
