@@ -199,7 +199,8 @@ module dp_loopback_top #(
     // Fault injection: during EDID reads only, release the sink's reply so the
     // source AUX PHY times out (the link policy is idle while EDID is read).
     assign aux_bus = ((aux_fault && edid_busy_tx && !tx_aux_oe) ||
-                      (aux_fault_policy && policy_busy_tx && !tx_aux_oe))
+                      (aux_fault_policy && policy_busy_tx && !tx_aux_oe) ||
+                      (aux_fault_caps && caps_active_tx && !tx_aux_oe))
                      ? 1'b1 : aux_bus_raw;
 
     dp_tx_top #(

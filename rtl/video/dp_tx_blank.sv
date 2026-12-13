@@ -44,6 +44,7 @@ module dp_tx_blank #(
 
     typedef enum logic [3:0] {
         ST_IDLE,
+        ST_BS,
         ST_VBID,
         ST_MVID,
         ST_MAUD,
@@ -53,6 +54,9 @@ module dp_tx_blank #(
         ST_BE,
         ST_DONE
     } state_t;
+
+    // Four transports total: 1 row with 4 lanes, 4 rows with 1 lane.
+    localparam int unsigned REP_ROWS = (LANES >= 4) ? 1 : (4 / LANES);
 
     state_t state_q;
 
@@ -77,7 +81,8 @@ module dp_tx_blank #(
         .compressed(vbid[6]),
         .vbid      (vbid_byte)
     );
-    logic [1:0]  rep_cnt;   // VB-ID/Mvid/Maud are each sent 4 times
+    logic [1:0]  rep_cnt;   // VB-ID/Mvid/Maud rows per field (4/LANES)
+    logic [1:0]  bs_idx;    // VBlank starts with BS/BF/BF/BS
     logic        done_r;
 
     assign done = done_r;
@@ -114,6 +119,14 @@ module dp_tx_blank #(
         row_valid = 1'b0;
 
         case (state_q)
+            ST_BS: begin
+                row_valid = 1'b1;
+                for (int unsigned l = 0; l < LANES; l++) begin
+                    sym[l*8 +: 8] = ((bs_idx == 2'd0) || (bs_idx == 2'd3)) ?
+                                    DP_CTRL_BS : DP_CTRL_BF;
+                end
+                k = '1;
+            end
             ST_VBID: begin
                 row_valid = 1'b1;
                 for (int unsigned l = 0; l < LANES; l++) begin
@@ -161,6 +174,7 @@ module dp_tx_blank #(
             msa_start  <= 1'b0;
             dummy_cnt  <= 16'd0;
             rep_cnt    <= 2'd0;
+            bs_idx     <= 2'd0;
             done_r     <= 1'b0;
         end else begin
             msa_start <= 1'b0;
@@ -171,14 +185,26 @@ module dp_tx_blank #(
                     if (start) begin
                         dummy_cnt <= 16'd0;
                         rep_cnt   <= 2'd0;
-                        state_q   <= ST_VBID;
+                        bs_idx    <= 2'd0;
+                        state_q   <= ST_BS;
                     end
                 end
 
-                // DP 2.0 §2.2.1: VB-ID, Mvid and Maud are each transported
-                // four times regardless of lane count.
+                // VBlank starts with BS/BF/BF/BS (DP 2.0 Figure 2-10).
+                ST_BS: begin
+                    if (bs_idx == 2'd3) begin
+                        bs_idx  <= 2'd0;
+                        rep_cnt <= 2'd0;
+                        state_q <= ST_VBID;
+                    end else begin
+                        bs_idx <= bs_idx + 2'd1;
+                    end
+                end
+
+                // DP 2.0 §2.2.1: VB-ID/Mvid/Maud are transported four times
+                // in total (4/LANES rows per lane).
                 ST_VBID: begin
-                    if (rep_cnt == 2'd3) begin
+                    if (rep_cnt == (REP_ROWS - 1)) begin
                         rep_cnt <= 2'd0;
                         state_q <= ST_MVID;
                     end else begin
@@ -186,7 +212,7 @@ module dp_tx_blank #(
                     end
                 end
                 ST_MVID: begin
-                    if (rep_cnt == 2'd3) begin
+                    if (rep_cnt == (REP_ROWS - 1)) begin
                         rep_cnt <= 2'd0;
                         state_q <= ST_MAUD;
                     end else begin
@@ -194,7 +220,7 @@ module dp_tx_blank #(
                     end
                 end
                 ST_MAUD: begin
-                    if (rep_cnt == 2'd3) begin
+                    if (rep_cnt == (REP_ROWS - 1)) begin
                         rep_cnt <= 2'd0;
                         state_q <= ST_MSA_START;
                     end else begin

@@ -42,6 +42,11 @@ module dp_tx_tu_pack #(
 
     import dp_kcodes_pkg::*;
 
+    // DP 2.0 §2.2.1: VB-ID/Mvid/Maud are transported four times in total,
+    // i.e. 4/LANES rows on each lane (4-lane: 1 row, 2-lane: 2, 1-lane: 4).
+    localparam int unsigned REP_ROWS  = (LANES >= 4) ? 1 : (4 / LANES);
+    localparam int unsigned BLANK_ROWS = 3*REP_ROWS + DUMMY_ROWS + 4;
+
     initial begin
         if ((TU_SIZE < 2) || (TU_SIZE > 64))
             $error("dp_tx_tu_pack: TU_SIZE must be in 2..64");
@@ -49,6 +54,8 @@ module dp_tx_tu_pack #(
             $error("dp_tx_tu_pack: VALID_ROWS must be in 1..TU_SIZE-2");
         if (DUMMY_ROWS > 16)
             $error("dp_tx_tu_pack: DUMMY_ROWS must be <= 16");
+        if ((3*REP_ROWS + DUMMY_ROWS + 4) > 32)
+            $error("dp_tx_tu_pack: blank sequence exceeds 32 rows");
     end
 
     localparam int unsigned LINE_BYTES_16 = LINE_BYTES[15:0];
@@ -64,8 +71,6 @@ module dp_tx_tu_pack #(
         ST_BLANK
     } state_t;
 
-    // 4 VB-ID + 4 Mvid + 4 Maud + DUMMY_ROWS + 4 BE
-    localparam int unsigned BLANK_ROWS = 12 + DUMMY_ROWS + 4;
 
     state_t state_q;
 
@@ -148,19 +153,19 @@ module dp_tx_tu_pack #(
         end else if (state_q == ST_BLANK) begin
             // Per-line HBlank: VB-ID(active), Mvid, Maud, dummy, BE.
             // Active-line VB-ID has vertical-blanking bit0 = 0.
-            if (blank_row < 5'd4) begin
+            if (blank_row < REP_ROWS) begin
                 for (int unsigned l = 0; l < LANES; l++) begin
                     sym[l*8 +: 8] = 8'h00;
                 end
-            end else if (blank_row < 5'd8) begin
+            end else if (blank_row < 2*REP_ROWS) begin
                 for (int unsigned l = 0; l < LANES; l++) begin
                     sym[l*8 +: 8] = mvid_lo;
                 end
-            end else if (blank_row < 5'd12) begin
+            end else if (blank_row < 3*REP_ROWS) begin
                 for (int unsigned l = 0; l < LANES; l++) begin
                     sym[l*8 +: 8] = maud;
                 end
-            end else if (blank_row < (5'd12 + DUMMY_ROWS[4:0])) begin
+            end else if (blank_row < 3*REP_ROWS + DUMMY_ROWS) begin
                 sym = '0;
             end else begin
                 for (int unsigned l = 0; l < LANES; l++) begin

@@ -122,14 +122,16 @@ module dp_dpcd_slave (
             20'h00207: rdata = adjust_req[15:8];
             20'h00205: rdata = {7'b0, align_done};
             20'h00208, 20'h00209, 20'h0020A, 20'h0020B: rdata = 8'h00;
-            20'h00210: rdata = {1'b0, symbol_err_count[6:0]};
-            20'h00211: rdata = {symbol_err_count[7], 7'b0};
-            20'h00212: rdata = {1'b0, symbol_err_count[14:8]};
-            20'h00213: rdata = {symbol_err_count[15], 7'b0};
-            20'h00214: rdata = {1'b0, symbol_err_count[22:16]};
-            20'h00215: rdata = {symbol_err_count[23], 7'b0};
-            20'h00216: rdata = {1'b0, symbol_err_count[30:24]};
-            20'h00217: rdata = {symbol_err_count[31], 7'b0};
+            // 16-bit little-endian per lane; bit15 is reserved 0 and the
+            // implementation saturates the 7-bit count.
+            20'h00210: rdata = symbol_err_count[7]  ? {1'b0, symbol_err_count[6:0]}   : 8'h00;
+            20'h00211: rdata = 8'h00;
+            20'h00212: rdata = symbol_err_count[15] ? {1'b0, symbol_err_count[14:8]}  : 8'h00;
+            20'h00213: rdata = 8'h00;
+            20'h00214: rdata = symbol_err_count[23] ? {1'b0, symbol_err_count[22:16]} : 8'h00;
+            20'h00215: rdata = 8'h00;
+            20'h00216: rdata = symbol_err_count[31] ? {1'b0, symbol_err_count[30:24]} : 8'h00;
+            20'h00217: rdata = 8'h00;
             20'h02005: rdata = {6'b0, link_changed_q, 1'b0};
             default:   ;
         endcase

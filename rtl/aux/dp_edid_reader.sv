@@ -71,7 +71,7 @@ module dp_edid_reader #(
     logic [7:0]     sum_q;
     logic [7:0]     ext_total;
     logic [3:0]     ext_idx;      // 1-based extension currently being read
-    logic [1:0]     seg_req;
+    logic [2:0]     seg_req;
     logic [7:0]     ofs_req;
     logic [3:0]     next_ext;
     logic [7:0]     rsp_sum;
@@ -141,7 +141,7 @@ module dp_edid_reader #(
             sum_q            <= 8'h00;
             ext_total        <= 8'h00;
             ext_idx          <= 4'd0;
-            seg_req          <= 2'd0;
+            seg_req          <= 3'd0;
             ofs_req          <= 8'h00;
         end else begin
             case (state_q)
@@ -152,7 +152,7 @@ module dp_edid_reader #(
                         sum_q      <= 8'h00;
                         ext_total  <= 8'h00;
                         ext_idx    <= 4'd0;
-                        seg_req    <= 2'd0;
+                        seg_req    <= 3'd0;
                         ofs_req    <= 8'h00;
                         checksum_ok     <= 1'b0;
                         ext_checksum_ok <= 1'b0;
@@ -212,7 +212,7 @@ module dp_edid_reader #(
                                 end else begin
                                     ext_phase <= 1'b1;
                                     ext_idx   <= 4'd1;
-                                    seg_req   <= 2'd0;      // ext #1: seg 0
+                                    seg_req   <= 3'd0;      // ext #1: seg 0
                                     ofs_req   <= 8'h80;     // ext #1: 0x80
                                     sum_q     <= 8'h00;
                                     burst_cnt <= '0;
@@ -232,7 +232,7 @@ module dp_edid_reader #(
                                 end else begin
                                     ext_idx   <= next_ext;
                                     // ext n: segment n>>1, offset 0x80/0x00
-                                    seg_req   <= {next_ext[1], next_ext[1]}; // (n>>1)<<1
+                                    seg_req   <= {next_ext[2:1], 1'b0}; // segment = n>>1
                                     ofs_req   <= next_ext[0] ? 8'h80 : 8'h00;
                                     sum_q     <= 8'h00;
                                     burst_cnt <= '0;

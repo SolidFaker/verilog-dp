@@ -123,6 +123,94 @@ module dp_coding_check (
         end
     endtask
 
+    function automatic int unsigned popcount6(input logic [5:0] v);
+        return v[0]+v[1]+v[2]+v[3]+v[4]+v[5];
+    endfunction
+
+    function automatic int unsigned popcount4(input logic [3:0] v);
+        return v[0]+v[1]+v[2]+v[3];
+    endfunction
+
+    // Encode only (no decode), leaving enc_sym valid for the caller.
+    task automatic enc_only(input logic rd, input logic k, input logic [7:0] b);
+        enc_set_rd(rd);
+        @(negedge clk);
+        enc_data = b;
+        enc_k    = k;
+        @(posedge clk); #1;
+    endtask
+
+    // Table-independent structural checks:
+    //   - every 6b pair is {3,3} (balanced, equal or complementary) or
+    //     {4,2}/{2,4} complements, and rd_after follows the disparity;
+    //   - the 512 (byte,RD) encodings are injective across different bytes
+    //     and produce exactly 440 distinct 10-bit codes;
+    //   - a continuous stream round-trips through the decoder, exercising the
+    //     encoder's running-disparity state rather than a forced RD.
+    task automatic structural_checks();
+        logic [5:0] c6_0, c6_1;
+        logic [9:0] code;
+        logic [9:0] seen_byte [0:1023];
+        int unsigned distinct;
+        logic [7:0] b;
+
+        // 6b column properties.
+        for (int unsigned low = 0; low < 32; low++) begin
+            enc_only(1'b0, 1'b0, low[7:0]);
+            c6_0 = enc_sym[5:0];
+            enc_only(1'b1, 1'b0, low[7:0]);
+            c6_1 = enc_sym[5:0];
+            if (c6_0 != c6_1 && (c6_0 ^ c6_1) != 6'h3F)
+                fail_msg($sformatf("6b pair low=%0d not equal/complement: %02h/%02h",
+                                   low, c6_0, c6_1));
+            if (!((popcount6(c6_0) == 3 && popcount6(c6_1) == 3) ||
+                  (popcount6(c6_0) == 4 && popcount6(c6_1) == 2) ||
+                  (popcount6(c6_0) == 2 && popcount6(c6_1) == 4)))
+                fail_msg($sformatf("6b pair low=%0d bad disparity: %0d/%0d",
+                                   low, popcount6(c6_0), popcount6(c6_1)));
+        end
+
+        // Injectivity and 440-code count.
+        for (int unsigned i = 0; i < 1024; i++) seen_byte[i] = 10'h3FF;
+        distinct = 0;
+        for (int unsigned bi = 0; bi < 256; bi++) begin
+            for (int unsigned rd = 0; rd < 2; rd++) begin
+                enc_only(rd[0], 1'b0, bi[7:0]);
+                code = enc_sym;
+                if (seen_byte[code] == 10'h3FF) begin
+                    seen_byte[code] = bi[9:0];
+                    distinct++;
+                end else if (seen_byte[code] != bi[9:0]) begin
+                    fail_msg($sformatf("code %03h shared by bytes %02h and %02h",
+                                       code, seen_byte[code][7:0], bi[7:0]));
+                end
+            end
+        end
+        if (distinct != 440)
+            fail_msg($sformatf("distinct 10-bit codes=%0d expected 440 (8b/10b)",
+                               distinct));
+
+        // Continuous stream: encoder RD -> decoder RD, no forced state.
+        enc_set_rd(1'b0);
+        dec_set_rd(1'b0);
+        b = 8'h11;
+        for (int unsigned i = 0; i < 2000; i++) begin
+            b = b ^ (b << 3) ^ (b >> 5) ^ 8'h5A; // deterministic LCG-ish
+            @(negedge clk);
+            enc_data = b;
+            enc_k    = 1'b0;
+            @(posedge clk); #1;
+            @(negedge clk);
+            dec_sym = enc_sym;
+            @(posedge clk); #1;
+            if (dec_code_err || dec_disp_err ||
+                dec_k || (dec_data !== b)) begin
+                fail_msg($sformatf("stream[%0d] byte=%02h dec=%02h k=%b err=%b/%b",
+                                   i, b, dec_data, dec_k, dec_code_err, dec_disp_err));
+            end
+        end
+    endtask
+
     task automatic dec_set_rd(input logic rd);
         @(negedge clk);
         dec_rd_rst  = 1'b1;
@@ -188,6 +276,8 @@ module dp_coding_check (
         @(negedge clk); dec_sym = 10'h3FF; @(posedge clk); #1;
         if (!dec_code_err)
             fail_msg("decoder accepted 10'h3FF");
+
+        structural_checks();
 
         done = 1'b1;
         if (!fail) $display("DP_CODING_CHECK: PASS");

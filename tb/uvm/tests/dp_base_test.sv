@@ -131,9 +131,9 @@ virtual class dp_base_test extends dp_uvm_base_test;
         total = 0;
         for (int unsigned l = 0; l < 4; l++)
             total += st.rx_sym_err[l*8 +: 7];
-        // A clean link may show a few isolated decoder transients around each
-        // frame boundary / re-link; scale the allowance with the frame count.
-        limit = 8 * ((cfg.num_frames == 0) ? 1 : cfg.num_frames);
+        // A clean loopback link is expected to show zero symbol errors.  Any
+        // allowance here would mask a systematic 8b/10b/deskew defect.
+        limit = 0;
         dp_check(total <= limit,
                  $sformatf("unexpected symbol errors: total=%0d limit=%0d (%h)",
                            total, limit, st.rx_sym_err));

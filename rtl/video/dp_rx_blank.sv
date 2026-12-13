@@ -60,6 +60,9 @@ module dp_rx_blank #(
 
     state_t state_q;
 
+    // DP 2.0 §2.2.1: each field is transported four times in total.
+    localparam int unsigned REP_ROWS = (LANES >= 4) ? 1 : (4 / LANES);
+
     logic [7:0] vbid_r, mvid_lo_r, maud_r;
     logic [11:0] timeout_cnt;
     logic [1:0]  rep_cnt;
@@ -193,15 +196,16 @@ module dp_rx_blank #(
                         if (sym[0] && !sym[3]) begin
                             vbid_r  <= sym[7:0];
                             rep_cnt <= 2'd0;
-                            state_q <= ST_VBID_R;
+                            if (REP_ROWS == 1) state_q <= ST_MVID;
+                            else               state_q <= ST_VBID_R;
                         end
                     end
                 end
 
-                // Skip the 3 remaining copies (VB-ID/Mvid/Maud are sent 4x).
+                // Skip the remaining REP_ROWS-1 copies.
                 ST_VBID_R: begin
                     if (row_valid) begin
-                        if (rep_cnt == 2'd2) begin
+                        if (rep_cnt == (REP_ROWS - 2)) begin
                             rep_cnt <= 2'd0;
                             state_q <= ST_MVID;
                         end else begin
@@ -214,13 +218,14 @@ module dp_rx_blank #(
                     if (row_valid) begin
                         mvid_lo_r <= sym[7:0];
                         rep_cnt   <= 2'd0;
-                        state_q   <= ST_MVID_R;
+                        if (REP_ROWS == 1) state_q <= ST_MAUD;
+                        else               state_q <= ST_MVID_R;
                     end
                 end
 
                 ST_MVID_R: begin
                     if (row_valid) begin
-                        if (rep_cnt == 2'd2) begin
+                        if (rep_cnt == (REP_ROWS - 2)) begin
                             rep_cnt <= 2'd0;
                             state_q <= ST_MAUD;
                         end else begin
@@ -233,13 +238,14 @@ module dp_rx_blank #(
                     if (row_valid) begin
                         maud_r  <= sym[7:0];
                         rep_cnt <= 2'd0;
-                        state_q <= ST_MAUD_R;
+                        if (REP_ROWS == 1) state_q <= ST_SS0;
+                        else               state_q <= ST_MAUD_R;
                     end
                 end
 
                 ST_MAUD_R: begin
                     if (row_valid) begin
-                        if (rep_cnt == 2'd2) begin
+                        if (rep_cnt == (REP_ROWS - 2)) begin
                             rep_cnt <= 2'd0;
                             state_q <= ST_SS0;
                         end else begin
