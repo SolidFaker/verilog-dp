@@ -80,7 +80,7 @@ module dp_tx_video_core #(
     logic        blank_done;
 
     logic        pack_valid;
-    logic [7:0]  pack_byte;
+    logic [LANES*8-1:0] pack_data;
     logic        pack_pixel_ready;
     logic        tu_byte_ready;
 
@@ -123,7 +123,7 @@ module dp_tx_video_core #(
         .pixel      (video_pixel),
         .pixel_count(video_count),
         .out_valid  (pack_valid),
-        .out_byte   (pack_byte),
+        .out_data   (pack_data),
         .out_ready  (tu_byte_ready)
     );
 
@@ -149,7 +149,7 @@ module dp_tx_video_core #(
         .rst       (rst),
         .line_start(line_start),
         .byte_valid(pack_valid),
-        .byte_data (pack_byte),
+        .byte_data (pack_data),
         .byte_ready(tu_byte_ready),
         .mvid_lo   (MVID[7:0]),
         .maud      (MAUD),

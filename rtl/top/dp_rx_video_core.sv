@@ -212,6 +212,16 @@ module dp_rx_video_core #(
     assign idle_vbid = row_valid_dec && !(&des_k) && des_data[0] &&
                        des_data[3] && prev_bs;
 
+    // One-cycle pulse at each confirmed active-video start: flush any idle
+    // bytes that may have entered the pixel pipeline before video_sync closed.
+    logic video_sync_q;
+    logic video_start_pix;
+    always_ff @(posedge clk) begin
+        if (rst) video_sync_q <= 1'b0;
+        else     video_sync_q <= video_sync;
+    end
+    assign video_start_pix = video_sync && !video_sync_q;
+
     always_ff @(posedge clk) begin
         if (rst) begin
             video_sync <= 1'b0;
@@ -296,7 +306,9 @@ module dp_rx_video_core #(
         .line_bytes      (line_bytes_eff),
         .sym             (des_data),
         .k               (des_k),
-        .row_valid       (row_valid_vid && !blank_active_q),
+        // Suppress the idle NoVideoStream row itself (not just close the path
+        // one cycle later) so it can never enter the pixel byte count.
+        .row_valid       (row_valid_vid && !blank_active_q && !idle_vbid),
         .row_bytes       (line_row_bytes),
         .row_len         (line_row_len),
         .row_bytes_valid (line_row_valid),
@@ -315,7 +327,8 @@ module dp_rx_video_core #(
         .FIFO_DEPTH(4096)
     ) u_pixel_unpack (
         .clk        (clk),
-        .rst        (rst),
+        // Flush any residual idle bytes once per confirmed video start.
+        .rst        (rst || video_start_pix),
         .row_bytes  (line_row_bytes),
         .row_len    (line_row_len),
         .row_valid  (line_row_valid),

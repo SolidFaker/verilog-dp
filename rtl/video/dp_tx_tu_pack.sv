@@ -25,7 +25,7 @@ module dp_tx_tu_pack #(
 
     input  logic        line_start,
     input  logic        byte_valid,
-    input  logic [7:0]  byte_data,
+    input  logic [LANES*8-1:0] byte_data,
     output logic        byte_ready,
     output logic        input_ready,   // a free line buffer is available
     output logic        idle,          // no line loading/ready/emitting
@@ -56,6 +56,8 @@ module dp_tx_tu_pack #(
             $error("dp_tx_tu_pack: DUMMY_ROWS must be <= 16");
         if ((3*REP_ROWS + DUMMY_ROWS + 4) > 32)
             $error("dp_tx_tu_pack: blank sequence exceeds 32 rows");
+        if ((LINE_BYTES % LANES) != 0)
+            $error("dp_tx_tu_pack: LINE_BYTES must be a multiple of LANES");
     end
 
     localparam int unsigned LINE_BYTES_16 = LINE_BYTES[15:0];
@@ -96,7 +98,8 @@ module dp_tx_tu_pack #(
     logic [15:0] l16;
     logic [15:0] rd_sum;
 
-    assign byte_ready  = wr_active && (wr_cnt < LINE_BYTES_16);
+    assign byte_ready  = wr_active &&
+                         ((wr_cnt + LANES_16) <= LINE_BYTES_16);
     assign input_ready = !wr_active && !buf_ready[wr_sel] && !emit_busy[wr_sel];
 
     assign line_done   = line_done_r;
@@ -206,13 +209,15 @@ module dp_tx_tu_pack #(
                     wr_cnt    <= 16'd0;
                 end
             end else if (byte_valid && byte_ready) begin
-                line_buf[wr_sel][wr_cnt] <= byte_data;
-                if ((wr_cnt + 16'd1) == LINE_BYTES_16) begin
+                for (int unsigned l = 0; l < LANES; l++) begin
+                    line_buf[wr_sel][wr_cnt + l] <= byte_data[l*8 +: 8];
+                end
+                if ((wr_cnt + LANES_16) == LINE_BYTES_16) begin
                     wr_active     <= 1'b0;
                     buf_ready[wr_sel] <= 1'b1;
                     wr_sel        <= ~wr_sel;
                 end else begin
-                    wr_cnt <= wr_cnt + 16'd1;
+                    wr_cnt <= wr_cnt + LANES_16;
                 end
             end
 
