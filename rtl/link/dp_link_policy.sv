@@ -167,11 +167,17 @@ module dp_link_policy #(
             case (state_q)
                 ST_IDLE: begin
                     if (start) begin
-                        max_rate_q  <= min_rate(SRC_MAX_RATE[1:0], sink_max_rate);
-                        rate_q      <= min_rate(SRC_MAX_RATE[1:0], sink_max_rate);
-                        lane_q      <= min_lanes(SRC_MAX_LANES[2:0], sink_max_lanes);
-                        cfg_wait    <= 32'd0;
-                        state_q     <= ST_CFG;
+                        if (min_lanes(SRC_MAX_LANES[2:0], sink_max_lanes) !=
+                            SRC_MAX_LANES[2:0]) begin
+                            error_r <= 1'b1;
+                            state_q <= ST_IDLE;
+                        end else begin
+                            max_rate_q  <= min_rate(SRC_MAX_RATE[1:0], sink_max_rate);
+                            rate_q      <= min_rate(SRC_MAX_RATE[1:0], sink_max_rate);
+                            lane_q      <= SRC_MAX_LANES[2:0];
+                            cfg_wait    <= 32'd0;
+                            state_q     <= ST_CFG;
+                        end
                     end
                 end
 

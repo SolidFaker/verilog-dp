@@ -38,7 +38,7 @@ module dp_tx_top #(
     parameter bit          VSP          = 1'b1,
     // Link / AUX
     parameter int unsigned SRC_MAX_RATE  = 3,
-    parameter int unsigned SRC_MAX_LANES = 4,
+    parameter int unsigned SRC_MAX_LANES = LANES,
     parameter int unsigned AUX_HALF_BIT_CLKS = 50,
     parameter int unsigned AUX_TIMEOUT_HALF_BITS = 800,
     parameter int unsigned CLK_HZ        = 100_000_000,
@@ -123,6 +123,12 @@ module dp_tx_top #(
     logic rst;      // clk domain (control/AUX/policy)
     logic rst_phy;  // phy_clk domain (video/training)
     logic rst_pix;  // vid_pix_clk domain (VGA capture)
+
+    initial begin
+        if (SRC_MAX_LANES != LANES)
+            $error("dp_tx_top: SRC_MAX_LANES (%0d) must equal LANES (%0d)",
+                   SRC_MAX_LANES, LANES);
+    end
 
     dp_reset_sync u_rst_clk (.clk(clk),         .arst(rst_in), .srst(rst));
     dp_reset_sync u_rst_phy (.clk(phy_clk),     .arst(rst_in), .srst(rst_phy));
@@ -337,7 +343,7 @@ module dp_tx_top #(
         .RETRY_MAX (3)
     ) u_aux_master (
         .clk         (clk),
-        .rst         (rst),
+        .rst         (rst || !hpd_present),
         .req_start   (aux_start),
         .req_write   (aux_write),
         .req_i2c     (aux_i2c),
@@ -439,7 +445,7 @@ module dp_tx_top #(
         .EQ_MAX_TRIES     (EQ_MAX_TRIES)
     ) u_policy (
         .clk            (clk),
-        .rst            (rst),
+        .rst            (rst || !hpd_present),
         .start          (policy_start),
         .sink_max_rate  (caps_max_rate),
         .sink_max_lanes (caps_max_lanes),
@@ -698,7 +704,7 @@ module dp_tx_top #(
     end
 
     always_ff @(posedge clk) begin
-        if (rst) begin
+        if (rst || !hpd_present) begin
             pend        <= '0;
             owner_oh    <= '0;
             owner_valid <= 1'b0;

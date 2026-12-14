@@ -40,7 +40,7 @@ module dp_loopback_top #(
     parameter bit          VSP          = 1'b1,
     // Link/AUX (simulation-friendly defaults)
     parameter int unsigned SRC_MAX_RATE  = 2,
-    parameter int unsigned SRC_MAX_LANES = 4,
+    parameter int unsigned SRC_MAX_LANES = LANES,
     parameter int unsigned AUX_HALF_BIT_CLKS = 4,
     parameter int unsigned AUX_TIMEOUT_HALF_BITS = 2000,
     parameter int unsigned AUX_REPLY_DELAY_CLKS = 200,

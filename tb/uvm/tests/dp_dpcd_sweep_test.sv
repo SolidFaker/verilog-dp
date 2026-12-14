@@ -54,9 +54,9 @@ class dp_dpcd_sweep_test extends dp_base_test;
             2:       exp_rate = 8'h14; // HBR2
             default: exp_rate = 8'h1E; // HBR3
         endcase
-        exp_lanes = 8'h80 | (cfg.sink_tps3 ? 8'h40 : 8'h00) |
+        exp_lanes = (cfg.sink_tps3 ? 8'h80 : 8'h00) |
                     cfg.sink_max_lanes[7:0];
-        exp_ds    = 8'h80 | (cfg.sink_tps4 ? 8'h01 : 8'h00);
+        exp_ds    = (cfg.sink_tps4 ? 8'h80 : 8'h00) | 8'h01;
         r         = (cfg.sink_max_rate > 2) ? 2 : cfg.sink_max_rate;
         case (r)
             0:       exp_bw = 8'h06;

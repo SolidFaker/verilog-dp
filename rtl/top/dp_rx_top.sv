@@ -221,9 +221,9 @@ module dp_rx_top #(
             2'd2:    cap_rate_byte = 8'h14; // HBR2
             default: cap_rate_byte = 8'h1E; // HBR3
         endcase
-        cap_lanes_byte      = 8'h80 | (sink_tps3 ? 8'h40 : 8'h00) |
-                              {3'b000, sink_max_lanes};
-        cap_downspread_byte = 8'h80 | (sink_tps4 ? 8'h01 : 8'h00);
+        cap_lanes_byte      = {(sink_tps3 ? 1'b1 : 1'b0), 2'b00,
+                               {2'b00, sink_max_lanes}};
+        cap_downspread_byte = {(sink_tps4 ? 1'b1 : 1'b0), 6'b0, 1'b1};
     end
 
     dp_dpcd_slave u_dpcd (

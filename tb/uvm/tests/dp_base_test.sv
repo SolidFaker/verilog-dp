@@ -88,9 +88,9 @@ virtual class dp_base_test extends dp_uvm_base_test;
             2:       exp_rate = 8'h14; // HBR2
             default: exp_rate = 8'h1E; // HBR3
         endcase
-        exp_lanes = 8'h80 | (cfg.sink_tps3 ? 8'h40 : 8'h00) |
+        exp_lanes = (cfg.sink_tps3 ? 8'h80 : 8'h00) |
                     cfg.sink_max_lanes[7:0];
-        exp_ds    = 8'h80 | (cfg.sink_tps4 ? 8'h01 : 8'h00);
+        exp_ds    = (cfg.sink_tps4 ? 8'h80 : 8'h00) | 8'h01;
         dp_check(st.rx_cap_rev == 8'h14,
                  $sformatf("DPCD rev=%h expected 14", st.rx_cap_rev));
         dp_check(st.rx_cap_max_rate == exp_rate,

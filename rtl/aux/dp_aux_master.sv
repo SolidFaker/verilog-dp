@@ -221,7 +221,8 @@ module dp_aux_master #(
                         state_q <= ST_FAIL;
                     end else if (req_i2c_q) begin
                         // I2C reply: bits3:2 = I2C ACK/NACK/DEFER
-                        if (rsp_buf[0][7:6] == 2'b00) begin
+                        if ((rsp_buf[0][7:6] == 2'b00) &&
+                            (rsp_buf[0][5:4] == RPY_ACK)) begin
                             if (!req_write_q) begin
                                 if (rsp_cnt >= (req_len_q + 5'd1)) begin
                                     for (int unsigned i = 0; i < MAX_LEN; i++) begin

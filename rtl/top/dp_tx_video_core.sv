@@ -69,6 +69,9 @@ module dp_tx_video_core #(
         if ((H_ACTIVE % GROUP_PIX) != 0)
             $error("dp_tx_video_core: H_ACTIVE (%0d) must be a multiple of GROUP_PIX (%0d)",
                    H_ACTIVE, GROUP_PIX);
+        if (PPC > GROUP_PIX)
+            $error("dp_tx_video_core: PPC (%0d) must not exceed GROUP_PIX (%0d)",
+                   PPC, GROUP_PIX);
     end
 
     // -------------------------------------------------------------------------

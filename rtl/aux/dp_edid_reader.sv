@@ -232,7 +232,7 @@ module dp_edid_reader #(
                                 end else begin
                                     ext_idx   <= next_ext;
                                     // ext n: segment n>>1, offset 0x80/0x00
-                                    seg_req   <= {next_ext[2:1], 1'b0}; // segment = n>>1
+                                    seg_req   <= next_ext[3:1]; // E-DDC segment number = n>>1
                                     ofs_req   <= next_ext[0] ? 8'h80 : 8'h00;
                                     sum_q     <= 8'h00;
                                     burst_cnt <= '0;
