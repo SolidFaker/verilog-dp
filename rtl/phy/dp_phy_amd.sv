@@ -99,8 +99,11 @@ module dp_phy_amd #(
                 assign gtwiz_userdata_tx_in[(l*SPL + s)*8 +: 8] =
                     phy_data[(l*SPL + s)*8 +: 8];
                 assign txctrl0_in[(l*SPL + s)*2] = phy_disp_val[l*SPL + s];
+                assign txctrl0_in[(l*SPL + s)*2 + 1] = 1'b0;
                 assign txctrl1_in[(l*SPL + s)*2] = phy_disp_ctl[l*SPL + s];
+                assign txctrl1_in[(l*SPL + s)*2 + 1] = 1'b0;
                 assign txctrl2_in[(l*SPL + s)*2] = phy_k[l*SPL + s];
+                assign txctrl2_in[(l*SPL + s)*2 + 1] = 1'b0;
             end
         end
     endgenerate

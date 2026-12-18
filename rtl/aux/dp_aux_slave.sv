@@ -61,11 +61,13 @@ module dp_aux_slave #(
         ST_EXEC_I2C_READ_CAP,
         ST_EXEC_I2C_WRITE_DONE,
         ST_ADDR_ONLY,
+        ST_FLUSH,
         ST_TX_REPLY
     } state_t;
 
     state_t state_q, state_d;
     logic   stop_seen;
+    logic [16:0] gap_cnt;
 
     logic [1:0]  byte_idx;
     logic [3:0]  cmd;
@@ -140,13 +142,22 @@ module dp_aux_slave #(
                     // Address-only I2C-over-AUX request (COMM+ADDR+ADDR then
                     // STOP, no LEN byte).
                     state_d = ST_ADDR_ONLY;
+                end else if (gap_cnt >= 17'd100000) begin
+                    state_d = ST_FLUSH;
                 end
+            end
+
+            ST_FLUSH: begin
+                if (!phy_rx_empty) phy_rx_rd_en = 1'b1;
+                else               state_d = ST_IDLE;
             end
 
             ST_RX_DATA: begin
                 if (!phy_rx_empty) begin
                     phy_rx_rd_en = 1'b1;
                     state_d = ST_RX_DATA_CAP;
+                end else if (gap_cnt >= 17'd100000) begin
+                    state_d = ST_FLUSH;
                 end
             end
 
@@ -173,6 +184,7 @@ module dp_aux_slave #(
         if (rst) begin
             state_q   <= ST_IDLE;
             stop_seen <= 1'b0;
+            gap_cnt   <= 17'd0;
             byte_idx  <= 2'd0;
             cmd       <= 4'h0;
             req_addr  <= 20'h0;
@@ -195,6 +207,12 @@ module dp_aux_slave #(
             state_q <= state_d;
 
             if (rx_stop) stop_seen <= 1'b1;
+            if ((state_q == ST_RD_REQ) || (state_q == ST_RX_DATA)) begin
+                if (!phy_rx_empty) gap_cnt <= 17'd0;
+                else if (gap_cnt != 17'h1FFFF) gap_cnt <= gap_cnt + 17'd1;
+            end else begin
+                gap_cnt <= 17'd0;
+            end
 
             case (state_q)
                 ST_IDLE: begin
