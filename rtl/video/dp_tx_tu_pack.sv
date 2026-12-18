@@ -25,6 +25,7 @@ module dp_tx_tu_pack #(
 
     input  logic        line_start,
     input  logic        last_line,     // last active line: skip per-line HBlank
+    input  logic        emit_hold,     // hold the emitter (SR insertion)
     input  logic        byte_valid,
     input  logic [LANES*8-1:0] byte_data,
     output logic        byte_ready,
@@ -40,7 +41,8 @@ module dp_tx_tu_pack #(
     output logic               row_valid,
     output logic               line_done,
     output logic               sr_reset,  // scrambler reset on a 512th-BS SR
-    output logic               last_bs_row // last BS row of the frame's last line
+    output logic               last_bs_row, // last BS row of the frame's last line
+    output logic               emit_ready   // a line is loaded and emitter idle
 );
 
     import dp_kcodes_pkg::*;
@@ -114,6 +116,7 @@ module dp_tx_tu_pack #(
                          ((bs_idx == 2'd0) || (bs_idx == 2'd3));
     assign last_bs_row = (state_q == ST_BS) && (bs_idx == 2'd3) &&
                          buf_last[rd_sel];
+    assign emit_ready  = (state_q == ST_IDLE) && buf_ready[rd_sel];
     assign idle        = (state_q == ST_IDLE) && !wr_active &&
                          !buf_ready[0] && !buf_ready[1] &&
                          !emit_busy[0] && !emit_busy[1];
@@ -246,7 +249,7 @@ module dp_tx_tu_pack #(
             // ---- Emitter: serialize a ready line into TU rows ----
             case (state_q)
                 ST_IDLE: begin
-                    if (buf_ready[rd_sel]) begin
+                    if (buf_ready[rd_sel] && !emit_hold) begin
                         emit_busy[rd_sel] <= 1'b1;
                         rd_cnt  <= 16'd0;
                         tu_row  <= 7'd0;

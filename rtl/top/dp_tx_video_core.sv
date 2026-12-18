@@ -177,7 +177,9 @@ module dp_tx_video_core #(
         .row_valid (tu_row_valid),
         .line_done (line_done),
         .sr_reset  (tu_sr_reset),
-        .last_bs_row(tu_last_bs_row)
+        .last_bs_row(tu_last_bs_row),
+        .emit_hold  (tu_emit_hold),
+        .emit_ready (tu_emit_ready)
     );
 
     // -------------------------------------------------------------------------
@@ -257,22 +259,35 @@ module dp_tx_video_core #(
     // descrambler (SR detection), allowing video recovery after IRET_HPD.
     // -------------------------------------------------------------------------
     logic        sr_active;
+    logic        sr_pending;
     logic [1:0]  sr_idx;
     logic        sr_done;
     logic        sr_pre_rst;
+    logic        tu_emit_hold;
+    logic        tu_emit_ready;
 
-    assign sr_pre_rst = start && !sr_active && !mux_valid;
+    assign sr_pre_rst = start && !sr_active && !sr_pending;
+
+    // Hold the TU emitter while waiting for the first line and while the SR
+    // rows are sent; release on the last SR row so the first video row
+    // follows the SR immediately (no gap).
+    assign tu_emit_hold = sr_pending || (sr_active && (sr_idx != 2'd3));
 
     always_ff @(posedge clk) begin
         if (rst) begin
-            sr_active <= 1'b0;
-            sr_idx    <= 2'd0;
-            sr_done   <= 1'b0;
+            sr_active  <= 1'b0;
+            sr_pending <= 1'b0;
+            sr_idx     <= 2'd0;
+            sr_done    <= 1'b0;
         end else begin
-            if (start && !sr_active) begin
-                sr_active <= 1'b1;
-                sr_idx    <= 2'd0;
-                sr_done   <= 1'b0;
+            if (start && !sr_active && !sr_pending) begin
+                sr_pending <= 1'b1;
+                sr_done    <= 1'b0;
+            end
+            if (!sr_active && sr_pending && tu_emit_ready) begin
+                sr_active  <= 1'b1;
+                sr_pending <= 1'b0;
+                sr_idx     <= 2'd0;
             end else if (sr_active && !mux_valid) begin
                 if (sr_idx == 2'd3) begin
                     sr_active <= 1'b0;
@@ -297,7 +312,10 @@ module dp_tx_video_core #(
     logic idle_active;
     logic idle_row_bs;
 
-    assign idle_active = idle_enable && !busy_i && !start;
+    // Keep the idle pattern flowing while waiting for the first line buffer
+    // so the link never carries an invalid gap before the SR sequence.
+    assign idle_active = idle_enable && !sr_active &&
+                         ((!busy_i && !start) || sr_pending);
 
     always_ff @(posedge clk) begin
         if (rst) idle_row_bs <= 1'b1;
