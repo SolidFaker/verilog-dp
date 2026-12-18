@@ -31,6 +31,7 @@ module dp_rx_video_core #(
     output logic [LANES*3*BPC-1:0]  out_data,
     output logic [2:0]              out_count,
     output logic                    pix_overflow,
+    output logic                    blank_active,
 
     // Line-level debug/status
     output logic [LANES*8-1:0]      row_bytes,
@@ -202,6 +203,7 @@ module dp_rx_video_core #(
 
     // The last active line ends with the BS sequence and is followed directly
     // by the vertical-blanking VB-ID/Mvid/Maud/MSA/BE (no per-line BE).
+    assign blank_active = blank_active_q;
     assign blank_start = line_done && !blank_active_q &&
                          (line_cnt == (v_active_eff - 16'd1));
     // Once a confirmed SR sequence has opened the active-data path it stays

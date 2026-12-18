@@ -82,7 +82,7 @@ RTL_DEFS = rtl/common/dp_defs_pkg.sv rtl/coding/dp_kcodes_pkg.sv
 # Pure synthesizable RTL (no testbench models or TB-only tops).
 RTL_SRC = $(RTL_DEFS) rtl/coding/dp_scrambler_pkg.sv rtl/coding/dp_scrambler.sv \
               rtl/coding/dp_descrambler.sv rtl/coding/dp_8b10b_enc.sv rtl/coding/dp_8b10b_dec.sv rtl/coding/dp_8b10b_enc_lanes.sv rtl/coding/dp_8b10b_dec_lanes.sv \
-              rtl/common/dp_fifo.sv rtl/common/dp_async_fifo.sv rtl/common/dp_reset_sync.sv \
+              rtl/common/dp_fifo.sv rtl/common/dp_async_fifo.sv rtl/common/dp_reset_sync.sv rtl/common/dp_sync_bus.sv \
               rtl/link/dp_tps_pkg.sv rtl/link/dp_tx_training.sv rtl/link/dp_rx_training.sv \
               rtl/link/dp_link_train_tx.sv rtl/link/dp_link_policy.sv rtl/link/dp_rx_link_train.sv \
               rtl/aux/dp_aux_phy.sv rtl/aux/dp_dpcd_slave.sv rtl/aux/dp_edid_rom.sv \

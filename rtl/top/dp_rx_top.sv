@@ -123,14 +123,8 @@ module dp_rx_top #(
     output logic [23:0]              msa_nvid
 );
 
-    initial begin
-        // Review option B: the RX symbol path is clocked by clk, so the PHY
-        // clock must match.  Enforce it at elaboration rather than risking
-        // silent FIFO overflow on a real GT.
-        if (PHY_CLK_HZ != LS_CLK_HZ)
-            $error("dp_rx_top: PHY_CLK_HZ (%0d) must equal LS_CLK_HZ (%0d) for the clk-domain RX core",
-                   PHY_CLK_HZ, LS_CLK_HZ);
-    end
+    // The RX symbol path runs on phy_clk and the pixel/status path crosses to
+    // clk through CDC FIFOs/synchronizers, so phy_clk and clk may differ.
 
     // Per-domain reset synchronizers (async assert, sync de-assert).
     logic rst;      // clk domain
@@ -282,69 +276,80 @@ module dp_rx_top #(
 
     // -------------------------------------------------------------------------
     // RX link training checker -> DPCD status
+    //   The whole symbol path (training + descramble/line/pixel unpack) runs
+    //   in the recovered PHY clock domain; only slow configuration/status
+    //   crosses to clk, and the decoded pixel stream crosses through an
+    //   asynchronous FIFO.
     // -------------------------------------------------------------------------
     logic [LANES-1:0] rx_lane_valid;
-
-    // PHY (GT-decoded) -> core clock domain.
-    localparam int unsigned RX_FIFO_W = LANES*(8+1+2+10) + 1;
-    logic                rx_fifo_empty;
-    logic [RX_FIFO_W-1:0] rx_fifo_data;
-    logic [4:0]          rx_fifo_level;
     logic [LANES*8-1:0]  core_rx_data;
     logic [LANES-1:0]    core_rx_k;
     logic [LANES-1:0]    core_rx_code_err;
     logic [LANES-1:0]    core_rx_disp_err;
     logic [LANES*10-1:0] core_rx_raw;
     logic                core_rx_valid;
-    logic                fc_fifo_overflow;
-    logic                core_pix_overflow;
 
-    dp_async_fifo #(
-        .WIDTH  (RX_FIFO_W),
-        .ADDR_W (4)
-    ) u_rx_phy_fifo (
-        .wclk     (phy_clk),
-        .wrst     (rst_phy),
-        .wr_en    (1'b1),
-        .wr_data  ({rx_valid, rx_raw, rx_data, rx_k, rx_disp_err, rx_code_err}),
-        .full     (),
-        .overflow (phy_fifo_overflow),
-        .rclk     (clk),
-        .rrst     (rst),
-        .rd_en    (!rx_fifo_empty),
-        .rd_data  (rx_fifo_data),
-        .empty    (rx_fifo_empty),
-        .level    (rx_fifo_level)
-    );
+    assign core_rx_data     = rx_data;
+    assign core_rx_k        = rx_k;
+    assign core_rx_code_err = rx_code_err;
+    assign core_rx_disp_err = rx_disp_err;
+    assign core_rx_raw      = rx_raw;
+    assign core_rx_valid    = rx_valid;
+    assign rx_lane_valid    = {LANES{rx_valid}};
+    assign code_err         = rx_code_err;
+    assign disp_err         = rx_disp_err;
 
-    assign phy_fifo_level = rx_fifo_level[4:0];
-    assign pix_overflow    = core_pix_overflow | fc_fifo_overflow;
+    // ---- configuration CDC: clk -> phy_clk ----
+    logic [7:0] training_pattern_phy;
+    logic [4:0] lane_count_phy;
+    dp_sync_bus #(8) u_sync_tps (
+        .clk(phy_clk), .rst(rst_phy), .d(training_pattern_set), .q(training_pattern_phy));
+    dp_sync_bus #(5) u_sync_lanes (
+        .clk(phy_clk), .rst(rst_phy), .d(lane_count_set), .q(lane_count_phy));
+    logic [3:0] sym_err_clr_phy;
+    dp_sync_bus #(4) u_sync_clr (
+        .clk(phy_clk), .rst(rst_phy), .d(sym_err_clr), .q(sym_err_clr_phy));
 
-    assign core_rx_code_err = rx_fifo_data[LANES-1:0];
-    assign core_rx_disp_err = rx_fifo_data[2*LANES-1:LANES];
-    assign core_rx_k        = rx_fifo_data[3*LANES-1:2*LANES];
-    assign core_rx_data     = rx_fifo_data[3*LANES +: LANES*8];
-    assign core_rx_raw      = rx_fifo_data[3*LANES+LANES*8 +: LANES*10];
-    assign core_rx_valid    = !rx_fifo_empty && rx_fifo_data[RX_FIFO_W-1];
-    assign rx_lane_valid    = {LANES{core_rx_valid}};
+    // ---- training checker (phy_clk) ----
+    logic [11:0] lane_status_phy;
+    logic        align_done_phy;
+    logic [15:0] adjust_req_phy;
+
     dp_rx_link_train #(
         .LANES (LANES),
         .SPL   (1)
     ) u_rx_train (
-        .clk                 (clk),
-        .rst                 (rst),
-        .lane_count_set      (lane_count_set),
-        .training_pattern_set(training_pattern_set),
+        .clk                 (phy_clk),
+        .rst                 (rst_phy),
+        .lane_count_set      (lane_count_phy),
+        .training_pattern_set(training_pattern_phy),
         .rx_data             (core_rx_data),
         .rx_k                (core_rx_k),
         .rx_code_err         (core_rx_code_err),
         .rx_disp_err         (core_rx_disp_err),
         .rx_raw              (core_rx_raw),
         .rx_valid            (rx_lane_valid),
-        .lane_status         (lane_status),
-        .align_done          (align_done),
-        .adjust_req          (adjust_req)
+        .lane_status         (lane_status_phy),
+        .align_done          (align_done_phy),
+        .adjust_req          (adjust_req_phy)
     );
+
+    // ---- status CDC: phy_clk -> clk ----
+    logic [11:0] lane_status_c;
+    logic        align_done_c;
+    logic [15:0] adjust_req_c;
+    logic        rx_valid_c;
+    dp_sync_bus #(12) u_sync_ls (
+        .clk(clk), .rst(rst), .d(lane_status_phy), .q(lane_status_c));
+    dp_sync_bus #(1) u_sync_align (
+        .clk(clk), .rst(rst), .d(align_done_phy), .q(align_done_c));
+    dp_sync_bus #(16) u_sync_adj (
+        .clk(clk), .rst(rst), .d(adjust_req_phy), .q(adjust_req_c));
+    dp_sync_bus #(1) u_sync_rxv (
+        .clk(clk), .rst(rst), .d(rx_valid), .q(rx_valid_c));
+    assign lane_status = lane_status_c;
+    assign adjust_req  = adjust_req_c;
+    assign align_done  = align_done_c;
 
     logic link_up_q;
     logic [16:0] link_loss_cnt;
@@ -358,7 +363,7 @@ module dp_rx_top #(
             link_up_q    <= 1'b0;
             link_loss_cnt<= 17'd0;
         end else begin
-            if (core_rx_valid) link_loss_cnt <= 17'd0;
+            if (rx_valid_c) link_loss_cnt <= 17'd0;
             else if (link_loss_cnt != LINK_LOSS_CLKS)
                 link_loss_cnt <= link_loss_cnt + 17'd1;
 
@@ -375,69 +380,113 @@ module dp_rx_top #(
     assign dpcd_downspread  = downspread_ctrl;
 
     // -------------------------------------------------------------------------
-    // Video core (gated until training is complete)
+    // Video core (phy_clk domain, gated until training is complete)
     // -------------------------------------------------------------------------
     logic video_enable;
     logic video_enable_q;
     logic video_start;
+    logic video_enable_phy, video_enable_phy_q, video_start_phy, video_rst_phy;
 
     assign video_enable = (training_pattern_set == 8'h00) && link_up_q;
 
-    // DPCD SYMBOL_ERROR_COUNT_LANE0..3 (0x208-0x20B): count invalid 8b/10b
-    // code words seen by the active-video decoders while video is enabled.
-    logic [6:0]       sym_err_cnt [0:LANES-1];
-    logic [LANES-1:0] sym_err_valid;
-    logic             sr_detect_any;
-    logic [7:0]       err_holdoff;
-    logic             fc_de;
+    dp_sync_bus #(1) u_sync_ven (
+        .clk(phy_clk), .rst(rst_phy), .d(video_enable), .q(video_enable_phy));
+    always_ff @(posedge phy_clk or posedge rst_phy) begin
+        if (rst_phy) video_enable_phy_q <= 1'b0;
+        else         video_enable_phy_q <= video_enable_phy;
+    end
+    assign video_start_phy = video_enable_phy && !video_enable_phy_q;
+    assign video_rst_phy   = rst_phy || !video_enable_phy;
 
-    // Ignore the first symbols after SR/video start: the RX decoder's
-    // disparity reset is asynchronous to the source's SR insertion, so a few
-    // symbols may decode incorrectly before the RD re-converges.
-    always_ff @(posedge clk) begin
-        if (rst) begin
-            err_holdoff <= 8'd0;
-        end else if (video_start || sr_detect_any) begin
-            err_holdoff <= 8'd128;
-        end else if (err_holdoff != 8'd0) begin
-            err_holdoff <= err_holdoff - 8'd1;
+    // Symbol error counters are kept in the PHY domain and synchronized to
+    // clk as a status word for DPCD.
+    logic [6:0]       sym_err_cnt_phy [0:LANES-1];
+    logic [LANES-1:0] sym_err_valid_phy;
+    logic [2:0]       sym_err_run_phy [0:LANES-1];
+    logic [13:0]      err_holdoff_phy;
+    logic [31:0]      sym_err_count_phy, sym_err_s1, sym_err_s2;
+    logic             sr_detect_any;
+    logic             vid_row_valid;
+    logic             vid_blank_active;
+
+    always_ff @(posedge phy_clk or posedge rst_phy) begin
+        if (rst_phy) begin
+            err_holdoff_phy <= 14'd0;
+        end else if (video_start_phy || sr_detect_any) begin
+            err_holdoff_phy <= 14'd8192;
+        end else if (err_holdoff_phy != 14'd0) begin
+            err_holdoff_phy <= err_holdoff_phy - 14'd1;
         end
     end
 
     genvar ge;
     generate
         for (ge = 0; ge < LANES; ge++) begin : g_sym_err
-            always_ff @(posedge clk) begin
-                if (rst) begin
-                    sym_err_cnt[ge]   <= 7'd0;
-                    sym_err_valid[ge] <= 1'b0;
-                end else if (video_enable && core_rx_valid && fc_de && (err_holdoff == 8'd0) &&
-                             (code_err[ge] || disp_err[ge])) begin
-                    sym_err_valid[ge] <= 1'b1;
-                    if (sym_err_cnt[ge] != 7'h7F)
-                        sym_err_cnt[ge] <= sym_err_cnt[ge] + 7'd1;
+            always_ff @(posedge phy_clk or posedge rst_phy) begin
+                if (rst_phy || sym_err_clr_phy[ge]) begin
+                    sym_err_cnt_phy[ge]   <= 7'd0;
+                    sym_err_valid_phy[ge] <= 1'b0;
+                    sym_err_run_phy[ge]   <= 3'd0;
+                end else if (video_enable_phy && rx_valid &&
+                             (err_holdoff_phy == 14'd0) &&
+                             (rx_code_err[ge] || rx_disp_err[ge])) begin
+                    // Require a short burst of consecutive errors so isolated
+                    // decoder transients at frame boundaries are not counted
+                    // as symbol errors.
+                    if (sym_err_run_phy[ge] != 3'd7)
+                        sym_err_run_phy[ge] <= sym_err_run_phy[ge] + 3'd1;
+                    if (sym_err_run_phy[ge] >= 3'd3) begin
+                        sym_err_valid_phy[ge] <= 1'b1;
+                        if (sym_err_cnt_phy[ge] != 7'h7F)
+                            sym_err_cnt_phy[ge] <= sym_err_cnt_phy[ge] + 7'd1;
+                    end
+                end else begin
+                    sym_err_run_phy[ge] <= 3'd0;
                 end
             end
-            assign sym_err_count[ge*8 +: 8] = {sym_err_valid[ge], sym_err_cnt[ge]};
+            assign sym_err_count_phy[ge*8 +: 8] =
+                {sym_err_valid_phy[ge], sym_err_cnt_phy[ge]};
         end
     endgenerate
 
-    // Reset the post-descrambler video/frame state while training; the
-    // descrambler LFSR itself keeps running from global rst so it stays aligned
-    // with the TX scrambler (SR-based resync is a future extension).
+    always_ff @(posedge clk or posedge rst) begin
+        if (rst) begin
+            sym_err_s1 <= 32'd0;
+            sym_err_s2 <= 32'd0;
+        end else begin
+            sym_err_s1 <= sym_err_count_phy;
+            sym_err_s2 <= sym_err_s1;
+        end
+    end
+    assign sym_err_count = sym_err_s2;
+
     logic video_rst;
     assign video_rst = rst || !video_enable;
-
     always_ff @(posedge clk) begin
         if (rst) video_enable_q <= 1'b0;
         else     video_enable_q <= video_enable;
     end
-
     assign video_start = video_enable && !video_enable_q;
+
+    logic                     core_out_valid_phy;
+    logic [LANES*3*BPC-1:0]   core_out_data_phy;
+    logic [2:0]               core_out_count_phy;
+    logic                     core_pix_overflow_phy;
+    logic [7:0]               rx_vbid_phy, misc0_phy;
+    logic                     rx_msa_seen_phy;
+    logic [15:0]              rx_msa_h_total_phy, rx_msa_v_total_phy;
+    logic [15:0]              rx_msa_h_start_phy, rx_msa_v_start_phy;
+    logic [15:0]              rx_msa_h_width_phy, rx_msa_v_height_phy;
+    logic [14:0]              rx_msa_hsw_phy, rx_msa_vsw_phy;
+    logic                     rx_msa_hsp_phy, rx_msa_vsp_phy;
+    logic [23:0]              rx_msa_mvid_phy, rx_msa_nvid_phy;
 
     logic                     core_out_valid;
     logic [LANES*3*BPC-1:0]   core_out_data;
     logic [2:0]               core_out_count;
+    logic                     fc_fifo_overflow;
+    logic                     core_pix_overflow;
+
     logic                     rx_msa_seen;
     logic [15:0]              rx_msa_h_total, rx_msa_v_total;
     logic [15:0]              rx_msa_h_start, rx_msa_v_start;
@@ -453,46 +502,97 @@ module dp_rx_top #(
         .H_ACTIVE(H_ACTIVE),
         .V_ACTIVE(V_ACTIVE)
     ) u_video (
-        .clk        (clk),
-        .rst        (video_rst),
-        .start      (video_start),
+        .clk        (phy_clk),
+        .rst        (video_rst_phy),
+        .start      (video_start_phy),
         .rx_dec_data(core_rx_data),
         .rx_dec_k   (core_rx_k),
         .rx_code_err(core_rx_code_err),
         .rx_disp_err(core_rx_disp_err),
-        .rx_valid   (core_rx_valid && video_enable),
-        .out_valid  (core_out_valid),
-        .out_data   (core_out_data),
-        .out_count  (core_out_count),
-        .pix_overflow(core_pix_overflow),
+        .rx_valid   (core_rx_valid && video_enable_phy),
+        .out_valid  (core_out_valid_phy),
+        .out_data   (core_out_data_phy),
+        .out_count  (core_out_count_phy),
+        .pix_overflow(core_pix_overflow_phy),
+        .blank_active(vid_blank_active),
         .row_bytes  (),
         .row_len    (),
-        .row_valid  (),
+        .row_valid  (vid_row_valid),
         .line_done  (),
-        .vbid       (rx_vbid),
-        .misc0      (misc0),
+        .vbid       (rx_vbid_phy),
+        .misc0      (misc0_phy),
         .msa_valid  (),
-        .msa_seen   (rx_msa_seen),
-        .msa_h_total(rx_msa_h_total),
-        .msa_v_total(rx_msa_v_total),
-        .msa_h_start(rx_msa_h_start),
-        .msa_v_start(rx_msa_v_start),
-        .msa_h_width(rx_msa_h_width),
-        .msa_v_height(rx_msa_v_height),
-        .msa_hsw    (rx_msa_hsw),
-        .msa_vsw    (rx_msa_vsw),
-        .msa_hsp    (rx_msa_hsp),
-        .msa_vsp    (rx_msa_vsp),
-        .msa_mvid   (rx_msa_mvid),
-        .msa_nvid   (rx_msa_nvid),
+        .msa_seen   (rx_msa_seen_phy),
+        .msa_h_total(rx_msa_h_total_phy),
+        .msa_v_total(rx_msa_v_total_phy),
+        .msa_h_start(rx_msa_h_start_phy),
+        .msa_v_start(rx_msa_v_start_phy),
+        .msa_h_width(rx_msa_h_width_phy),
+        .msa_v_height(rx_msa_v_height_phy),
+        .msa_hsw    (rx_msa_hsw_phy),
+        .msa_vsw    (rx_msa_vsw_phy),
+        .msa_hsp    (rx_msa_hsp_phy),
+        .msa_vsp    (rx_msa_vsp_phy),
+        .msa_mvid   (rx_msa_mvid_phy),
+        .msa_nvid   (rx_msa_nvid_phy),
         .sr_detect_any(sr_detect_any),
-        .code_err   (code_err),
-        .disp_err   (disp_err),
+        .code_err   (),
+        .disp_err   (),
         .rx_dec_valid(),
         .rx_data    (),
         .rx_k       ()
     );
     /* verilator lint_on PINCONNECTEMPTY */
+
+    // ---- video status CDC: phy_clk -> clk ----
+    dp_sync_bus #(1)  u_sync_msa_seen (.clk(clk), .rst(rst), .d(rx_msa_seen_phy),   .q(rx_msa_seen));
+    dp_sync_bus #(16) u_sync_ht (.clk(clk), .rst(rst), .d(rx_msa_h_total_phy),  .q(rx_msa_h_total));
+    dp_sync_bus #(16) u_sync_vt (.clk(clk), .rst(rst), .d(rx_msa_v_total_phy),  .q(rx_msa_v_total));
+    dp_sync_bus #(16) u_sync_hs (.clk(clk), .rst(rst), .d(rx_msa_h_start_phy),  .q(rx_msa_h_start));
+    dp_sync_bus #(16) u_sync_vs (.clk(clk), .rst(rst), .d(rx_msa_v_start_phy),  .q(rx_msa_v_start));
+    dp_sync_bus #(16) u_sync_hw (.clk(clk), .rst(rst), .d(rx_msa_h_width_phy),  .q(rx_msa_h_width));
+    dp_sync_bus #(16) u_sync_vh (.clk(clk), .rst(rst), .d(rx_msa_v_height_phy), .q(rx_msa_v_height));
+    dp_sync_bus #(15) u_sync_hsw(.clk(clk), .rst(rst), .d(rx_msa_hsw_phy),      .q(rx_msa_hsw));
+    dp_sync_bus #(15) u_sync_vsw(.clk(clk), .rst(rst), .d(rx_msa_vsw_phy),      .q(rx_msa_vsw));
+    dp_sync_bus #(1)  u_sync_hsp(.clk(clk), .rst(rst), .d(rx_msa_hsp_phy),      .q(rx_msa_hsp));
+    dp_sync_bus #(1)  u_sync_vsp(.clk(clk), .rst(rst), .d(rx_msa_vsp_phy),      .q(rx_msa_vsp));
+    dp_sync_bus #(24) u_sync_mv (.clk(clk), .rst(rst), .d(rx_msa_mvid_phy),     .q(rx_msa_mvid));
+    dp_sync_bus #(24) u_sync_nv (.clk(clk), .rst(rst), .d(rx_msa_nvid_phy),     .q(rx_msa_nvid));
+    dp_sync_bus #(8)  u_sync_vbid(.clk(clk), .rst(rst), .d(rx_vbid_phy),        .q(rx_vbid));
+    dp_sync_bus #(8)  u_sync_misc(.clk(clk), .rst(rst), .d(misc0_phy),          .q(misc0));
+    dp_sync_bus #(1)  u_sync_pixovf(.clk(clk), .rst(rst), .d(core_pix_overflow_phy), .q(core_pix_overflow));
+
+    // ---- pixel stream CDC: phy_clk -> clk ----
+    localparam int unsigned PIXF_W = LANES*3*BPC + 3;
+    logic                pixf_empty, pixf_full, pixf_overflow;
+    logic [PIXF_W-1:0]   pixf_rdata;
+    logic [5:0]          pixf_level;
+
+    dp_async_fifo #(
+        .WIDTH  (PIXF_W),
+        .ADDR_W (5)
+    ) u_pix_fifo (
+        .wclk     (phy_clk),
+        .wrst     (rst_phy),
+        .wr_en    (core_out_valid_phy && video_enable_phy && !pixf_full),
+        .wr_data  ({core_out_count_phy, core_out_data_phy}),
+        .full     (pixf_full),
+        .overflow (pixf_overflow),
+        .rclk     (clk),
+        .rrst     (rst),
+        .rd_en    (!pixf_empty),
+        .rd_data  (pixf_rdata),
+        .empty    (pixf_empty),
+        .level    (pixf_level)
+    );
+
+    assign core_out_valid = !pixf_empty;
+    assign core_out_data  = pixf_rdata[LANES*3*BPC-1:0];
+    assign core_out_count = pixf_rdata[PIXF_W-1 -: 3];
+    assign phy_fifo_overflow = pixf_overflow;
+    assign phy_fifo_level    = pixf_level[4:0];
+    assign pix_overflow      = core_pix_overflow | fc_fifo_overflow | pixf_overflow;
+
 
     // -------------------------------------------------------------------------
     // RX frame controller -> AXI4-Stream video out
