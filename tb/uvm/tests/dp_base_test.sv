@@ -184,7 +184,9 @@ virtual class dp_base_test extends dp_uvm_base_test;
         dp_check(st.rx_phy_fifo_overflow == 1'b0,
                  "RX PHY->core FIFO overflow (phy_clk faster than clk?)");
         dp_check(st.rx_pix_overflow == 1'b0,
-                 "RX pixel-unpack FIFO overflow");
+                 "RX pixel-unpack/FEC FIFO overflow");
+        dp_check(st.rx_clk_unsupported == 1'b0,
+                 "RX stream clock recovery requires Mvid < Nvid");
 
         // EDID header: 00 FF FF FF FF FF FF 00
         wait (st.edid_valid || st.edid_error);

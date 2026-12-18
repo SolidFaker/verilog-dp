@@ -147,6 +147,7 @@ module tb_dp_loopback_top #(
         .rx_phy_fifo_overflow(st.rx_phy_fifo_overflow),
         .rx_phy_fifo_level(st.rx_phy_fifo_level),
         .rx_pix_overflow(st.rx_pix_overflow),
+        .rx_clk_unsupported(st.rx_clk_unsupported),
         .rx_misc0(st.rx_misc0),
         .rx_vbid(st.rx_vbid),
         .rx_msa_seen(st.rx_msa_seen),

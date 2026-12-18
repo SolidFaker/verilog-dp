@@ -105,6 +105,7 @@ module dp_rx_top #(
     output logic                     phy_fifo_overflow,
     output logic [4:0]               phy_fifo_level,
     output logic                     pix_overflow,
+    output logic                     clk_rec_unsupported,
 
     // Recovered MSA timing (registered): useful for sink-side timing regen
     output logic                     msa_seen,
@@ -295,6 +296,7 @@ module dp_rx_top #(
     logic [LANES-1:0]    core_rx_disp_err;
     logic [LANES*10-1:0] core_rx_raw;
     logic                core_rx_valid;
+    logic                fc_fifo_overflow;
     logic                core_pix_overflow;
 
     dp_async_fifo #(
@@ -316,7 +318,7 @@ module dp_rx_top #(
     );
 
     assign phy_fifo_level = rx_fifo_level[4:0];
-    assign pix_overflow    = core_pix_overflow;
+    assign pix_overflow    = core_pix_overflow | fc_fifo_overflow;
 
     assign core_rx_code_err = rx_fifo_data[LANES-1:0];
     assign core_rx_disp_err = rx_fifo_data[2*LANES-1:LANES];
@@ -541,7 +543,9 @@ module dp_rx_top #(
         .frame_start (fc_frame_start),
         .out_valid   (fc_out_valid),
         .out_data    (fc_out_data),
-        .out_count   (fc_out_count)
+        .out_count   (fc_out_count),
+        .fifo_overflow(fc_fifo_overflow),
+        .clk_unsupported(clk_rec_unsupported)
     );
 
     dp_axis_video_out #(

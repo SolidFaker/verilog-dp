@@ -114,6 +114,7 @@ module dp_loopback_top #(
     output logic                     rx_phy_fifo_overflow,
     output logic [4:0]               rx_phy_fifo_level,
     output logic                     rx_pix_overflow,
+    output logic                     rx_clk_unsupported,
 
     // EDID I2C-over-AUX read result (base + extension block)
     output logic                     edid_valid,
@@ -377,7 +378,8 @@ module dp_loopback_top #(
         .disp_err    (),
         .phy_fifo_overflow(rx_phy_fifo_overflow),
         .phy_fifo_level   (rx_phy_fifo_level),
-        .pix_overflow     (rx_pix_overflow)
+        .pix_overflow     (rx_pix_overflow),
+        .clk_rec_unsupported(rx_clk_unsupported)
     );
 
     assign link_policy_busy = policy_busy_tx;

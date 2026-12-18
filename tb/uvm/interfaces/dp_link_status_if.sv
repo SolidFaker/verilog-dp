@@ -62,6 +62,7 @@ interface dp_link_status_if(input logic clk);
     logic         rx_phy_fifo_overflow;
     logic [4:0]   rx_phy_fifo_level;
     logic         rx_pix_overflow;
+    logic         rx_clk_unsupported;
     logic [7:0]   rx_misc0;
     logic [7:0]   rx_vbid;
     logic         rx_msa_seen;

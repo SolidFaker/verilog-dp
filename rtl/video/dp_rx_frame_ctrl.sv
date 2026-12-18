@@ -44,7 +44,9 @@ module dp_rx_frame_ctrl #(
 
     output logic                    out_valid,
     output logic [LANES*3*BPC-1:0]  out_data,
-    output logic [2:0]              out_count
+    output logic [2:0]              out_count,
+    output logic                    fifo_overflow,
+    output logic                    clk_unsupported
 );
 
     localparam int unsigned PIXEL_W = 3 * BPC;
@@ -67,7 +69,11 @@ module dp_rx_frame_ctrl #(
     assign fifo_wdata = {pix_count, pix_data};
     assign x_align    = ((x & LANES_MASK) == 16'd0);
     assign de         = enabled && de_tmg;
-    assign fifo_rd    = de && x_align && !fifo_empty && out_ready;
+    logic fifo_wr;
+    logic fifo_overflow_r;
+    assign fifo_wr     = pix_valid && !fifo_full;
+    assign fifo_rd     = de && x_align && !fifo_empty && out_ready;
+    assign fifo_overflow = fifo_overflow_r;
     assign out_valid  = fifo_rd;
     assign out_data   = fifo_rdata[LANES*PIXEL_W-1:0];
     assign out_count  = fifo_rdata[FIFO_W-1 -: 3];
@@ -79,7 +85,8 @@ module dp_rx_frame_ctrl #(
         .enable (enabled),
         .mvid   (mvid),
         .nvid   (nvid),
-        .pix_en (pix_en)
+        .pix_en (pix_en),
+        .unsupported (clk_unsupported)
     );
 
     dp_rx_timing_gen u_tmg (
@@ -112,7 +119,7 @@ module dp_rx_frame_ctrl #(
     ) u_fifo (
         .clk    (clk),
         .rst    (rst),
-        .wr_en  (pix_valid),
+        .wr_en  (fifo_wr),
         .wr_data(fifo_wdata),
         .full   (fifo_full),
         .rd_en  (fifo_rd),
@@ -121,9 +128,14 @@ module dp_rx_frame_ctrl #(
         .level  (fifo_level)
     );
 
+    always_ff @(posedge clk) begin
+        if (rst)                         fifo_overflow_r <= 1'b0;
+        else if (pix_valid && fifo_full) fifo_overflow_r <= 1'b1;
+    end
+
     /* verilator lint_off UNUSEDSIGNAL */
     logic unused_rx_ctrl;
-    assign unused_rx_ctrl = fifo_full ^ in_vblank_unused ^ (^fifo_level);
+    assign unused_rx_ctrl = in_vblank_unused ^ (^fifo_level);
     /* verilator lint_on UNUSEDSIGNAL */
 
     always_ff @(posedge clk) begin

@@ -52,7 +52,12 @@ module dp_vga_in #(
     logic [WIDTH+2:0]     fifo_data;
     logic [ADDR_W:0]      fifo_level;
 
+    logic capture_en;
+    logic capture_now;
+    logic de_d;
+    logic pending;
     assign fifo_rd = !fifo_empty && (!enable || video_ready);
+    assign capture_now = capture_en || (pending && de && !de_d);
 
     dp_async_fifo #(
         .WIDTH  (WIDTH+3),
@@ -60,7 +65,7 @@ module dp_vga_in #(
     ) u_fifo (
         .wclk     (pix_clk),
         .wrst     (rst_pix),
-        .wr_en    (de),
+        .wr_en    (de && capture_now && !fifo_full),
         .wr_data  ({pix_cnt, pixel}),
         .full     (fifo_full),
         .overflow (fifo_ovf),
@@ -81,8 +86,6 @@ module dp_vga_in #(
     // Pixel-domain frame detector
     // -------------------------------------------------------------------------
     logic vsync_d;
-    logic de_d;
-    logic pending;
     logic frame_toggle;
     logic enable_pix_w1, enable_pix_w2;
     logic overflow_pix;
@@ -103,6 +106,7 @@ module dp_vga_in #(
             de_d         <= 1'b0;
             pending      <= 1'b0;
             frame_toggle <= 1'b0;
+            capture_en   <= 1'b0;
         end else begin
             vsync_d <= vsync;
             de_d    <= de;
@@ -113,6 +117,7 @@ module dp_vga_in #(
             if (pending && de && !de_d) begin
                 frame_toggle <= ~frame_toggle;
                 pending      <= 1'b0;
+                capture_en   <= 1'b1;
             end
         end
     end
@@ -122,7 +127,7 @@ module dp_vga_in #(
             overflow_pix <= 1'b0;
         else if (!enable_pix_w2)
             overflow_pix <= 1'b0; // fresh status on the next video enable
-        else if ((de && fifo_full) || fifo_ovf)
+        else if (de && capture_now && fifo_full)
             overflow_pix <= 1'b1;
     end
 
@@ -131,6 +136,7 @@ module dp_vga_in #(
     // -------------------------------------------------------------------------
     logic ft_w1, ft_w2, ft_w3;
     logic ovf_w1, ovf_w2;
+    logic cap_c1, cap_c2;
 
     always_ff @(posedge core_clk or posedge rst_core) begin
         if (rst_core) begin
@@ -139,16 +145,20 @@ module dp_vga_in #(
             ft_w3 <= 1'b0;
             ovf_w1 <= 1'b0;
             ovf_w2 <= 1'b0;
+            cap_c1 <= 1'b0;
+            cap_c2 <= 1'b0;
         end else begin
             ft_w1  <= frame_toggle;
             ft_w2  <= ft_w1;
             ft_w3  <= ft_w2;
             ovf_w1 <= overflow_pix;
             ovf_w2 <= ovf_w1;
+            cap_c1 <= capture_en;
+            cap_c2 <= cap_c1;
         end
     end
 
-    assign frame_start = enable && (ft_w2 ^ ft_w3);
+    assign frame_start = enable && cap_c2 && (ft_w2 ^ ft_w3);
     assign overflow    = ovf_w2;
 
     /* verilator lint_off UNUSEDSIGNAL */

@@ -79,6 +79,15 @@ module dp_rx_blank #(
     logic        ext_hsp, ext_vsp;
     logic [7:0]  ext_misc0, ext_misc1;
 
+    // Active (committed) MSA fields: only a complete, plausible MSA updates
+    // them, so a corrupted MSA cannot disturb the running timing.
+    logic [23:0] act_mvid, act_nvid;
+    logic [15:0] act_h_total, act_v_total, act_h_start, act_v_start;
+    logic [14:0] act_hsw, act_vsw;
+    logic [15:0] act_h_width, act_v_height;
+    logic        act_hsp, act_vsp;
+    logic [7:0]  act_misc0, act_misc1;
+
     assign vbid      = vbid_r;
     assign mvid_lo   = mvid_lo_r;
     assign maud      = maud_r;
@@ -86,20 +95,20 @@ module dp_rx_blank #(
     assign done      = done_r;
     assign k_all     = &k;
 
-    assign msa_mvid     = ext_mvid;
-    assign msa_nvid     = ext_nvid;
-    assign h_total      = ext_h_total;
-    assign v_total      = ext_v_total;
-    assign h_start      = ext_h_start;
-    assign v_start      = ext_v_start;
-    assign h_sync_width = ext_hsw;
-    assign v_sync_width = ext_vsw;
-    assign h_width      = ext_h_width;
-    assign v_height     = ext_v_height;
-    assign hsp          = ext_hsp;
-    assign vsp          = ext_vsp;
-    assign misc0        = ext_misc0;
-    assign misc1        = ext_misc1;
+    assign msa_mvid     = act_mvid;
+    assign msa_nvid     = act_nvid;
+    assign h_total      = act_h_total;
+    assign v_total      = act_v_total;
+    assign h_start      = act_h_start;
+    assign v_start      = act_v_start;
+    assign h_sync_width = act_hsw;
+    assign v_sync_width = act_vsw;
+    assign h_width      = act_h_width;
+    assign v_height     = act_v_height;
+    assign hsp          = act_hsp;
+    assign vsp          = act_vsp;
+    assign misc0        = act_misc0;
+    assign misc1        = act_misc1;
 
     // 从存储的 MSA 行提取字段
     always_comb begin
@@ -185,6 +194,20 @@ module dp_rx_blank #(
             done_r      <= 1'b0;
             timeout_cnt <= 12'd0;
             rep_cnt     <= 2'd0;
+            act_mvid    <= 24'd0;
+            act_nvid    <= 24'd0;
+            act_h_total <= 16'd0;
+            act_v_total <= 16'd0;
+            act_h_start <= 16'd0;
+            act_v_start <= 16'd0;
+            act_hsw     <= 15'd0;
+            act_vsw     <= 15'd0;
+            act_h_width <= 16'd0;
+            act_v_height<= 16'd0;
+            act_hsp     <= 1'b0;
+            act_vsp     <= 1'b0;
+            act_misc0   <= 8'd0;
+            act_misc1   <= 8'd0;
         end else begin
             msa_valid_r <= 1'b0;
             done_r      <= 1'b0;
@@ -308,7 +331,23 @@ module dp_rx_blank #(
                         end
 
                         if (k_all && (sym[7:0] == DP_CTRL_SE)) begin
-                            if (msa_ok) msa_valid_r <= 1'b1;
+                            if (msa_ok) begin
+                                msa_valid_r <= 1'b1;
+                                act_mvid    <= ext_mvid;
+                                act_nvid    <= ext_nvid;
+                                act_h_total <= ext_h_total;
+                                act_v_total <= ext_v_total;
+                                act_h_start <= ext_h_start;
+                                act_v_start <= ext_v_start;
+                                act_hsw     <= ext_hsw;
+                                act_vsw     <= ext_vsw;
+                                act_h_width <= ext_h_width;
+                                act_v_height<= ext_v_height;
+                                act_hsp     <= ext_hsp;
+                                act_vsp     <= ext_vsp;
+                                act_misc0   <= ext_misc0;
+                                act_misc1   <= ext_misc1;
+                            end
                             state_q     <= ST_BE;
                         end else if (row_idx < 6'd40) begin
                             row_idx <= row_idx + 6'd1;
