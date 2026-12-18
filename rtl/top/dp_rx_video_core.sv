@@ -200,13 +200,10 @@ module dp_rx_video_core #(
     assign line_bytes_eff = msa_seen ? line_bytes_calc[15:0]
                                      : LINE_BYTES[15:0];
 
-    // The last active line is followed by its per-line HBlank (VB-ID/Mvid/
-    // Maud/dummy/BE).  Start the VBlank parser only after that HBlank's BE so
-    // its first row is the vertical-blanking VB-ID, not the active-line one.
-    logic hblank_end;
-    assign blank_start = hblank_end && !blank_active_q &&
-                         (line_cnt >= v_active_eff);
-
+    // The last active line ends with the BS sequence and is followed directly
+    // by the vertical-blanking VB-ID/Mvid/Maud/MSA/BE (no per-line BE).
+    assign blank_start = line_done && !blank_active_q &&
+                         (line_cnt == (v_active_eff - 16'd1));
     // Once a confirmed SR sequence has opened the active-data path it stays
     // open: a source is not required to send SR before every frame.  It is
     // closed again by a NoVideoStream VB-ID (the idle pattern between
@@ -313,7 +310,7 @@ module dp_rx_video_core #(
         // Hold the line parser in sync-reset whenever the active-data path is
         // closed (idle pattern / retraining), so idle rows can never leak
         // into the next frame's byte count.
-        .line_start      (!video_sync),
+        .line_start      (!video_sync || blank_done),
         .line_bytes      (line_bytes_eff),
         .sym             (des_data),
         .k               (des_k),
@@ -323,8 +320,7 @@ module dp_rx_video_core #(
         .row_bytes       (line_row_bytes),
         .row_len         (line_row_len),
         .row_bytes_valid (line_row_valid),
-        .line_done       (line_done_i),
-        .hblank_end      (hblank_end)
+        .line_done       (line_done_i)
     );
 
     assign row_bytes = line_row_bytes;

@@ -44,7 +44,6 @@ module dp_tx_blank #(
 
     typedef enum logic [3:0] {
         ST_IDLE,
-        ST_BS,
         ST_VBID,
         ST_MVID,
         ST_MAUD,
@@ -119,14 +118,6 @@ module dp_tx_blank #(
         row_valid = 1'b0;
 
         case (state_q)
-            ST_BS: begin
-                row_valid = 1'b1;
-                for (int unsigned l = 0; l < LANES; l++) begin
-                    sym[l*8 +: 8] = ((bs_idx == 2'd0) || (bs_idx == 2'd3)) ?
-                                    DP_CTRL_BS : DP_CTRL_BF;
-                end
-                k = '1;
-            end
             ST_VBID: begin
                 row_valid = 1'b1;
                 for (int unsigned l = 0; l < LANES; l++) begin
@@ -186,18 +177,7 @@ module dp_tx_blank #(
                         dummy_cnt <= 16'd0;
                         rep_cnt   <= 2'd0;
                         bs_idx    <= 2'd0;
-                        state_q   <= ST_BS;
-                    end
-                end
-
-                // VBlank starts with BS/BF/BF/BS (DP 2.0 Figure 2-10).
-                ST_BS: begin
-                    if (bs_idx == 2'd3) begin
-                        bs_idx  <= 2'd0;
-                        rep_cnt <= 2'd0;
-                        state_q <= ST_VBID;
-                    end else begin
-                        bs_idx <= bs_idx + 2'd1;
+                        state_q   <= ST_VBID;
                     end
                 end
 

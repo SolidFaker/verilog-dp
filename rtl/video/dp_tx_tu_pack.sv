@@ -24,6 +24,7 @@ module dp_tx_tu_pack #(
     input  logic        rst,
 
     input  logic        line_start,
+    input  logic        last_line,     // last active line: skip per-line HBlank
     input  logic        byte_valid,
     input  logic [LANES*8-1:0] byte_data,
     output logic        byte_ready,
@@ -79,6 +80,7 @@ module dp_tx_tu_pack #(
     logic [7:0]  line_buf [0:1][0:LINE_BYTES-1];
     logic        buf_ready [0:1];
     logic        emit_busy [0:1];
+    logic        buf_last  [0:1];
 
     // Writer side
     logic        wr_sel;
@@ -190,6 +192,8 @@ module dp_tx_tu_pack #(
             wr_cnt        <= 16'd0;
             buf_ready[0]  <= 1'b0;
             buf_ready[1]  <= 1'b0;
+            buf_last[0]   <= 1'b0;
+            buf_last[1]   <= 1'b0;
             state_q       <= ST_IDLE;
             rd_sel        <= 1'b0;
             rd_cnt        <= 16'd0;
@@ -207,6 +211,7 @@ module dp_tx_tu_pack #(
                 if (line_start && !buf_ready[wr_sel] && !emit_busy[wr_sel]) begin
                     wr_active <= 1'b1;
                     wr_cnt    <= 16'd0;
+                    buf_last[wr_sel] <= last_line;
                 end
             end else if (byte_valid && byte_ready) begin
                 for (int unsigned l = 0; l < LANES; l++) begin
@@ -254,9 +259,19 @@ module dp_tx_tu_pack #(
 
                 ST_BS: begin
                     if (bs_idx == 2'd3) begin
-                        bs_idx    <= 2'd0;
-                        blank_row <= 5'd0;
-                        state_q   <= ST_BLANK;
+                        bs_idx <= 2'd0;
+                        if (buf_last[rd_sel]) begin
+                            // The vertical blanking sequence (started by the
+                            // frame controller) follows this BS directly.
+                            line_done_r  <= 1'b1;
+                            buf_ready[rd_sel] <= 1'b0;
+                            emit_busy[rd_sel] <= 1'b0;
+                            rd_sel       <= ~rd_sel;
+                            state_q      <= ST_IDLE;
+                        end else begin
+                            blank_row <= 5'd0;
+                            state_q   <= ST_BLANK;
+                        end
                     end else begin
                         bs_idx <= bs_idx + 2'd1;
                     end

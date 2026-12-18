@@ -31,7 +31,8 @@ module dp_tx_frame_ctrl #(
     output logic        line_start,
     output logic        blank_start,
     output logic        frame_done,
-    output logic        busy
+    output logic        busy,
+    output logic        last_line
 );
 
     localparam logic [15:0] H_LAST = H_ACTIVE[15:0] - 16'd1;
@@ -60,6 +61,7 @@ module dp_tx_frame_ctrl #(
     assign blank_start = (state_q == ST_VBLANK_START);
     assign frame_done  = done_r;
     assign busy        = (state_q != ST_IDLE);
+    assign last_line   = (y_q == V_LAST);
 
     always_ff @(posedge clk) begin
         if (rst) begin

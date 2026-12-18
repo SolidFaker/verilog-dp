@@ -327,7 +327,6 @@ module dp_rx_top #(
     assign core_rx_raw      = rx_fifo_data[3*LANES+LANES*8 +: LANES*10];
     assign core_rx_valid    = !rx_fifo_empty && rx_fifo_data[RX_FIFO_W-1];
     assign rx_lane_valid    = {LANES{core_rx_valid}};
-
     dp_rx_link_train #(
         .LANES (LANES),
         .SPL   (1)

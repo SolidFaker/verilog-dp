@@ -85,6 +85,7 @@ module dp_tx_video_core #(
     logic        frame_done_i;
     logic        busy_i;
     logic        line_done;
+    logic        last_line;
     logic        tu_idle;
     logic        tu_input_ready;
     logic        blank_done;
@@ -115,7 +116,8 @@ module dp_tx_video_core #(
         .line_start  (line_start),
         .blank_start (blank_start),
         .frame_done  (frame_done_i),
-        .busy        (busy_i)
+        .busy        (busy_i),
+        .last_line   (last_line)
     );
 
     assign video_ready = frame_pixel_valid && pack_pixel_ready;
@@ -158,6 +160,7 @@ module dp_tx_video_core #(
         .clk       (clk),
         .rst       (rst),
         .line_start(line_start),
+        .last_line (last_line),
         .byte_valid(pack_valid),
         .byte_data (pack_data),
         .byte_ready(tu_byte_ready),

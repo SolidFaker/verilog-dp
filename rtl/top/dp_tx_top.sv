@@ -145,7 +145,6 @@ module dp_tx_top #(
     logic [31:0]          vga_level;
 
     assign video_enable = link_up && hpd_present && (training_pattern == 3'd0);
-
     // video_enable crosses into the PHY/video clock domain.
     logic video_enable_phy1, video_enable_phy2;
     always_ff @(posedge phy_clk or posedge rst_phy) begin
