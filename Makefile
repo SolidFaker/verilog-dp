@@ -324,6 +324,12 @@ test_ppc2:
 test_ppc4:
 	$(MAKE) run TEST=dp_smoke_test PPC=4
 
+lint: $(SHIM_OBJ)
+	@mkdir -p $(BUILD)/lint
+	cd $(BUILD)/lint && $(VCS) -full64 -sverilog +lint=all -Mdir=csrc -o simv \
+		-LDFLAGS "$(abspath $(SHIM_OBJ))" \
+		-top dp_tx_top $(abspath $(RTL_SRC)) -l vcs.log
+
 list_tests:
 	@sed 's/^/  /' tb/uvm/top/tests.list
 

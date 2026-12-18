@@ -45,7 +45,7 @@ module dp_tx_audio_sdp #(
     state_t state_q;
 
     logic [23:0] s0_l_q, s0_r_q, s1_l_q, s1_r_q;
-    logic [2:0]  row;
+    logic [3:0]  row;
     logic        done_r;
 
     logic [31:0] word    [0:3];
@@ -130,27 +130,33 @@ module dp_tx_audio_sdp #(
 
         if (state_q == ST_ROW) begin
             row_valid = 1'b1;
-            if (row == 3'd0) begin
+            if (row == 4'd0) begin
                 for (int unsigned l = 0; l < 4; l++) begin
                     sym[l*8 +: 8] = DP_CTRL_SS;
                 end
                 k = 4'hF;
-            end else if (row == 3'd1) begin
+            end else if (row == 4'd1) begin
                 for (int unsigned l = 0; l < 4; l++) begin
                     sym[l*8 +: 8] = hdr_data(l[1:0]);
                 end
-            end else if (row == 3'd2) begin
+            end else if (row == 4'd2) begin
                 for (int unsigned l = 0; l < 4; l++) begin
                     sym[l*8 +: 8] = hdr_par(l[1:0]);
                 end
-            end else if (row < 3'd7) begin
+            end else if (row < 4'd7) begin
                 for (int unsigned l = 0; l < 4; l++) begin
                     sym[l*8 +: 8] = pay_data(l[1:0], row[1:0] - 2'd3);
                 end
-            end else begin
+            end else if (row == 4'd7) begin
                 for (int unsigned l = 0; l < 4; l++) begin
                     sym[l*8 +: 8] = pay_par(l[1:0]);
                 end
+            end else begin
+                // DP 2.0 Figure 2-23: the SDP ends with SE on all lanes.
+                for (int unsigned l = 0; l < 4; l++) begin
+                    sym[l*8 +: 8] = DP_CTRL_SE;
+                end
+                k = 4'hF;
             end
         end
     end
@@ -174,16 +180,16 @@ module dp_tx_audio_sdp #(
                         s0_r_q  <= s0_r;
                         s1_l_q  <= s1_l;
                         s1_r_q  <= s1_r;
-                        row     <= 3'd0;
+                        row     <= 4'd0;
                         state_q <= ST_ROW;
                     end
                 end
 
                 ST_ROW: begin
-                    if (row == 3'd7) begin
+                    if (row == 4'd8) begin
                         state_q <= ST_DONE;
                     end else begin
-                        row <= row + 3'd1;
+                        row <= row + 4'd1;
                     end
                 end
 

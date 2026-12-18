@@ -155,6 +155,7 @@ module dp_rx_top #(
     logic        phy_rx_empty;
 
     /* verilator lint_off PINCONNECTEMPTY */
+    logic aux_rx_stop;
     dp_aux_phy #(
         .HALF_BIT_CLKS    (AUX_HALF_BIT_CLKS),
         .TIMEOUT_HALF_BITS(AUX_TIMEOUT_HALF_BITS)
@@ -185,7 +186,6 @@ module dp_rx_top #(
     logic [7:0]  dpcd_rdata;
     logic        dpcd_wr_ok;
 
-    logic aux_rx_stop;
     dp_aux_slave #(
         .REPLY_DELAY_CLKS (AUX_REPLY_DELAY_CLKS)
     ) u_aux_slave (

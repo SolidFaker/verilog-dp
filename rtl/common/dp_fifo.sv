@@ -24,6 +24,10 @@ module dp_fifo #(
     output logic [31:0]      level
 );
 
+    initial begin
+        if ((DEPTH < 2) || ((DEPTH & (DEPTH - 1)) != 0))
+            $error("dp_fifo: DEPTH must be a power of two >= 2");
+    end
     localparam int unsigned ADDR_W = $clog2(DEPTH);
     localparam int unsigned CNT_W  = $clog2(DEPTH + 1);
     localparam logic [CNT_W-1:0] DEPTH_C = DEPTH[CNT_W-1:0];

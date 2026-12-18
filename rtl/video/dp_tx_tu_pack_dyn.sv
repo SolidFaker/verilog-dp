@@ -119,6 +119,15 @@ module dp_tx_tu_pack_dyn #(
                 for (int unsigned l = 0; l < LANES; l++) sym[l*8 +: 8] = DP_CTRL_FS;
                 k = '1;
             end
+            ST_FILL: begin
+                if (tu_row == TU_LAST_ROW) begin
+                    for (int unsigned l = 0; l < LANES; l++) sym[l*8 +: 8] = DP_CTRL_FE;
+                    k = '1;
+                end else begin
+                    sym = '0;
+                    k   = '0;
+                end
+            end
             ST_FE: begin
                 for (int unsigned l = 0; l < LANES; l++) sym[l*8 +: 8] = DP_CTRL_FE;
                 k = '1;
@@ -208,7 +217,8 @@ module dp_tx_tu_pack_dyn #(
 
                     ST_FILL: begin
                         if (tu_row == TU_LAST_ROW) begin
-                            state_q <= ST_FE;
+                            tu_row  <= 7'd0;
+                            state_q <= ST_WAIT;
                         end else begin
                             tu_row <= tu_row + 7'd1;
                         end

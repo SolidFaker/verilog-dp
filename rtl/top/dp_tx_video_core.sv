@@ -97,6 +97,8 @@ module dp_tx_video_core #(
 
     logic        accept;
 
+    logic tu_last_bs_row;
+
     dp_tx_frame_ctrl #(
         .H_ACTIVE (H_ACTIVE),
         .V_ACTIVE (V_ACTIVE)
@@ -150,7 +152,6 @@ module dp_tx_video_core #(
     logic [LANES-1:0]   tu_k;
     logic               tu_row_valid;
     logic               tu_sr_reset;
-    logic               tu_last_bs_row;
 
     dp_tx_tu_pack #(
         .LANES     (LANES),

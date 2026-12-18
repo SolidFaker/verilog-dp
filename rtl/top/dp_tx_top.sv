@@ -340,7 +340,7 @@ module dp_tx_top #(
 
     dp_aux_master #(
         .MAX_LEN   (16),
-        .RETRY_MAX (3)
+        .RETRY_MAX (8) // cover ~3.2 ms of hot-plug AUX timeouts
     ) u_aux_master (
         .clk         (clk),
         .rst         (rst || !hpd_present),

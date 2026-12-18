@@ -163,19 +163,32 @@ module dp_dpcd_slave (
         end
     end
 
+    // DPCD power-on defaults; the 768-byte array is initialised one byte per
+    // clock after reset instead of a 768-byte parallel reset loop.
+    function automatic logic [7:0] dpcd_default(input logic [9:0] a);
+        case (a)
+            10'h000: return 8'h14; // DPCD r1.4
+            10'h001: return 8'h1E; // HBR3
+            10'h002: return 8'hC4; // 4 lanes, TPS3, enhanced framing
+            10'h003: return 8'h81; // SSC + TPS4
+            10'h00E: return 8'h01; // EQ training read interval 4 ms
+            10'h200: return 8'h01; // SINK_COUNT
+            10'h204: return 8'h80; // LINK_STATUS_UPDATED
+            default: return 8'h00;
+        endcase
+    endfunction
+
+    logic [9:0] init_idx;
+    logic       init_done;
+
     always_ff @(posedge clk) begin
         if (rst) begin
-            for (int unsigned i = 0; i < 768; i++) begin
-                mem[i] <= 8'h00;
-            end
-
-            mem[10'h000] <= 8'h14; // DPCD r1.4
-            mem[10'h001] <= 8'h1E; // HBR3
-            mem[10'h002] <= 8'hC4; // 4 lanes, TPS3, enhanced framing
-            mem[10'h003] <= 8'h81; // SSC + TPS4
-            mem[10'h00E] <= 8'h01; // EQ 训练读间隔 4 ms
-            mem[10'h200] <= 8'h01; // SINK_COUNT
-            mem[10'h204] <= 8'h80; // LINK_STATUS_UPDATED
+            init_idx  <= 10'd0;
+            init_done <= 1'b0;
+        end else if (!init_done) begin
+            mem[init_idx] <= dpcd_default(init_idx);
+            if (init_idx == 10'd767) init_done <= 1'b1;
+            else                     init_idx  <= init_idx + 10'd1;
         end else if (wr && wr_ok && (addr < 20'h00300)) begin
             mem[addr[9:0]] <= wdata;
         end
