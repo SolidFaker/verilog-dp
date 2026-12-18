@@ -30,7 +30,8 @@ module dp_aux_phy #(
     output logic        busy,
     input  logic        abort_req,
     input  logic        wait_reply,
-    output logic        timeout
+    output logic        timeout,
+    output logic        rx_stop   // STOP detected (request framing end)
 );
 
     localparam logic [7:0]  HALF_MAX_8    = HALF_BIT_CLKS[7:0] - 8'd1;
@@ -394,5 +395,6 @@ module dp_aux_phy #(
     end
 
     assign timeout = timeout_r;
+    assign rx_stop = rx_finished;
 
 endmodule

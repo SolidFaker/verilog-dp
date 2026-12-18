@@ -22,6 +22,7 @@ module dp_aux_slave #(
     input  logic [1:0]  edid_fault,
 
     input  logic        phy_rx_empty,
+    input  logic        rx_stop,
     input  logic [7:0]  phy_rx_data,
     output logic        phy_rx_rd_en,
 
@@ -59,10 +60,12 @@ module dp_aux_slave #(
         ST_EXEC_I2C_READ,
         ST_EXEC_I2C_READ_CAP,
         ST_EXEC_I2C_WRITE_DONE,
+        ST_ADDR_ONLY,
         ST_TX_REPLY
     } state_t;
 
     state_t state_q, state_d;
+    logic   stop_seen;
 
     logic [1:0]  byte_idx;
     logic [3:0]  cmd;
@@ -133,6 +136,10 @@ module dp_aux_slave #(
                 if (!phy_rx_empty) begin
                     phy_rx_rd_en = 1'b1;
                     state_d = ST_RD_CAP;
+                end else if (rx_stop || stop_seen) begin
+                    // Address-only I2C-over-AUX request (COMM+ADDR+ADDR then
+                    // STOP, no LEN byte).
+                    state_d = ST_ADDR_ONLY;
                 end
             end
 
@@ -165,6 +172,7 @@ module dp_aux_slave #(
     always_ff @(posedge clk) begin
         if (rst) begin
             state_q   <= ST_IDLE;
+            stop_seen <= 1'b0;
             byte_idx  <= 2'd0;
             cmd       <= 4'h0;
             req_addr  <= 20'h0;
@@ -186,8 +194,11 @@ module dp_aux_slave #(
         end else begin
             state_q <= state_d;
 
+            if (rx_stop) stop_seen <= 1'b1;
+
             case (state_q)
                 ST_IDLE: begin
+                    if (!phy_rx_empty) stop_seen <= 1'b0;
                     byte_idx <= 2'd0;
                     data_idx <= 5'd0;
                     written  <= 5'd0;
@@ -359,6 +370,16 @@ module dp_aux_slave #(
                     rsp_buf[{1'b0, data_idx[3:0]} + 5'd1] <= edid_data;
                     data_idx <= data_idx + 5'd1;
                     state_q  <= ST_EXEC_I2C_READ;
+                end
+
+                ST_ADDR_ONLY: begin
+                    stop_seen  <= 1'b0;
+                    rsp_cmd    <= cmd[3] ? REPLY_NACK : REPLY_ACK;
+                    rsp_nbytes <= 5'd1;
+                    tx_idx     <= 5'd0;
+                    reply_wait <= 16'd0;
+                    byte_idx   <= 2'd0;
+                    state_q    <= ST_TX_REPLY;
                 end
 
                 ST_TX_REPLY: begin

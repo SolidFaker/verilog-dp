@@ -297,7 +297,8 @@ module dp_tx_top #(
         .busy       (phy_busy),
         .abort_req  (phy_abort),
         .wait_reply (1'b1),
-        .timeout    (phy_timeout)
+        .timeout    (phy_timeout),
+        .rx_stop    ()
     );
 
     logic         aux_start;

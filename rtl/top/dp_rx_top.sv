@@ -167,7 +167,8 @@ module dp_rx_top #(
         .busy       (),
         .abort_req  (1'b0),
         .wait_reply (1'b0),
-        .timeout    ()
+        .timeout    (),
+        .rx_stop    (aux_rx_stop)
     );
     /* verilator lint_on PINCONNECTEMPTY */
 
@@ -178,12 +179,14 @@ module dp_rx_top #(
     logic [7:0]  dpcd_rdata;
     logic        dpcd_wr_ok;
 
+    logic aux_rx_stop;
     dp_aux_slave #(
         .REPLY_DELAY_CLKS (AUX_REPLY_DELAY_CLKS)
     ) u_aux_slave (
         .clk         (clk),
         .rst         (rst),
         .phy_rx_empty(phy_rx_empty),
+        .rx_stop     (aux_rx_stop),
         .phy_rx_data (phy_rx_data),
         .phy_rx_rd_en(phy_rx_rd_en),
         .phy_tx_wr_en(phy_tx_wr_en),

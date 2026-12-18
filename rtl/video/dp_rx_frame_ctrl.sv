@@ -69,14 +69,19 @@ module dp_rx_frame_ctrl #(
     assign fifo_wdata = {pix_count, pix_data};
     assign x_align    = ((x & LANES_MASK) == 16'd0);
     assign de         = enabled && de_tmg;
-    logic fifo_wr;
-    logic fifo_overflow_r;
+    logic               fifo_wr;
+    logic               fifo_overflow_r;
+    logic               out_valid_r;
+    logic [FIFO_W-1:0]  out_data_r;
+    logic               group_pop;
+    assign group_pop  = de && x_align && pix_en && !fifo_empty &&
+                        (!out_valid_r || out_ready);
     assign fifo_wr     = pix_valid && !fifo_full;
-    assign fifo_rd     = de && x_align && !fifo_empty && out_ready;
+    assign fifo_rd     = group_pop;
     assign fifo_overflow = fifo_overflow_r;
-    assign out_valid  = fifo_rd;
-    assign out_data   = fifo_rdata[LANES*PIXEL_W-1:0];
-    assign out_count  = fifo_rdata[FIFO_W-1 -: 3];
+    assign out_valid  = out_valid_r;
+    assign out_data   = out_data_r[LANES*PIXEL_W-1:0];
+    assign out_count  = out_data_r[FIFO_W-1 -: 3];
 
     // Recovered pixel-clock enable (one pulse per stream-clock period)
     dp_rx_clk_rec u_clk_rec (
@@ -129,8 +134,18 @@ module dp_rx_frame_ctrl #(
     );
 
     always_ff @(posedge clk) begin
-        if (rst)                         fifo_overflow_r <= 1'b0;
-        else if (pix_valid && fifo_full) fifo_overflow_r <= 1'b1;
+        if (rst) begin
+            fifo_overflow_r <= 1'b0;
+            out_valid_r     <= 1'b0;
+            out_data_r      <= '0;
+        end else begin
+            if (pix_valid && fifo_full) fifo_overflow_r <= 1'b1;
+            if (out_valid_r && out_ready) out_valid_r <= 1'b0;
+            if (group_pop) begin
+                out_valid_r <= 1'b1;
+                out_data_r  <= fifo_rdata;
+            end
+        end
     end
 
     /* verilator lint_off UNUSEDSIGNAL */
