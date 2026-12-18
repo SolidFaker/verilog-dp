@@ -134,8 +134,12 @@ module dp_tx_audio_sdp_1lane #(
                 sym = hdr0[row[1:0] - 2'd1];
             end else if (row < 5'd9) begin
                 sym = hdr1[row[1:0] - 2'd1];
-            end else begin
+            end else if (row < 5'd19) begin
                 sym = pay[4'(row - 5'd9)];
+            end else begin
+                // DP 2.0 Figure 2-23: ending SE.
+                sym = DP_CTRL_SE;
+                k   = 1'b1;
             end
         end
     end
@@ -161,7 +165,7 @@ module dp_tx_audio_sdp_1lane #(
                 end
 
                 ST_ROW: begin
-                    if (row == 5'd18) begin
+                    if (row == 5'd19) begin
                         state_q <= ST_DONE;
                     end else begin
                         row <= row + 5'd1;

@@ -98,6 +98,8 @@ module dp_tx_video_core #(
     logic        accept;
 
     logic tu_last_bs_row;
+    logic tu_emit_hold;
+    logic tu_emit_ready;
 
     dp_tx_frame_ctrl #(
         .H_ACTIVE (H_ACTIVE),
@@ -263,8 +265,6 @@ module dp_tx_video_core #(
     logic [1:0]  sr_idx;
     logic        sr_done;
     logic        sr_pre_rst;
-    logic        tu_emit_hold;
-    logic        tu_emit_ready;
 
     assign sr_pre_rst = start && !sr_active && !sr_pending;
 

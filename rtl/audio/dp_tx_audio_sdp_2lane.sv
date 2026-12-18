@@ -96,6 +96,10 @@ module dp_tx_audio_sdp_2lane #(
             end else if (row == 4'd9) begin
                 sym[7:0]   = ilv0(wp0[3:0], wp1[7:4]);
                 sym[15:8]  = ilv1(wp0[7:4], wp1[3:0]);
+            end else if (row == 4'd10) begin
+                // DP 2.0 Figure 2-23: ending SE on all lanes.
+                sym = {DP_CTRL_SE, DP_CTRL_SE};
+                k   = 2'h3;
             end else begin
                 case (row)
                     4'd5: begin
@@ -140,7 +144,7 @@ module dp_tx_audio_sdp_2lane #(
                 end
 
                 ST_ROW: begin
-                    if (row == 4'd9) begin
+                    if (row == 4'd10) begin
                         state_q <= ST_DONE;
                     end else begin
                         row <= row + 4'd1;
