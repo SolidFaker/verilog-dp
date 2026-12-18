@@ -136,7 +136,13 @@ module dp_rx_top #(
     // The IP does not perform lane deskew itself; it relies on the GT's
     // channel bonding and requires the explicit PHY alignment indication.
     logic align_done_eff;
+    logic align_done_eff_q;
+    logic link_loss_evt;
     assign align_done_eff = align_done && phy_lanes_aligned;
+    always_ff @(posedge clk) begin
+        if (rst) align_done_eff_q <= 1'b0;
+        else     align_done_eff_q <= align_done_eff;
+    end
 
     // -------------------------------------------------------------------------
     // AUX PHY / slave / DPCD
@@ -230,7 +236,7 @@ module dp_rx_top #(
         .addr                (dpcd_addr),
         .wr                  (dpcd_wr),
         .rd                  (dpcd_rd),
-        .irq_changed         (irq_req),
+        .irq_changed         (irq_req || link_loss_evt),
         .cap_max_rate_byte   (cap_rate_byte),
         .cap_max_lanes_byte  (cap_lanes_byte),
         .cap_downspread_byte (cap_downspread_byte),
@@ -270,7 +276,7 @@ module dp_rx_top #(
         .clk        (clk),
         .rst        (rst),
         .role_sink  (1'b1),
-        .irq_req    (irq_req),
+        .irq_req    (irq_req || link_loss_evt),
         .hpd_out    (hpd_out),
         .hpd_in     (1'b0),
         .hpd_present(),
@@ -378,6 +384,11 @@ module dp_rx_top #(
     end
 
     assign link_up = link_up_q;
+    // Falling alignment during normal video (sustained errors) raises
+    // LINK_STATUS_CHANGED and an IRQ_HPD; a source-initiated retrain
+    // (training_pattern_set != 0) is not a link-loss event.
+    assign link_loss_evt = align_done_eff_q && !align_done_eff &&
+                           (training_pattern_set == 8'h00) && link_up_q;
     assign dpcd_link_bw     = link_bw_set;
     assign dpcd_lane_count  = lane_count_set;
     assign dpcd_downspread  = downspread_ctrl;

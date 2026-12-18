@@ -159,6 +159,8 @@ module dp_rx_training #(
     logic [1:0]  adj_vs [0:LANES-1];
     logic [1:0]  adj_pe [0:LANES-1];
     logic [3:0]  miss_cnt [0:LANES-1];
+    logic [15:0] err_run_vid [0:LANES-1];
+    localparam logic [15:0] LOSS_SYMS = 16'd1024;
     logic [LANES-1:0] locked_q;
     logic [LANES-1:0] eq_q;
     logic [LANES-1:0] cr_q;
@@ -209,6 +211,7 @@ module dp_rx_training #(
                     phase[l]    <= 8'd0;
                     run[l]      <= 16'd0;
                     miss_cnt[l] <= 4'd0;
+                    err_run_vid[l] <= 16'd0;
                 end
                 if (pattern == 3'd1) begin
                     cr_q     <= '0;
@@ -281,6 +284,24 @@ module dp_rx_training #(
                             end
                             phase[l] <= phase_next(phase[l], MISMATCH_STEP,
                                                    pattern_len(pattern));
+                        end
+                    end
+                end
+            end else begin
+                // Normal video operation: keep monitoring symbol validity so
+                // a sustained loss of lock drops align_done / lane status.
+                for (int unsigned l = 0; l < LANES; l++) begin
+                    if (enabled[l] && rx_valid[l]) begin
+                        if (rx_code_err[l] || rx_disp_err[l]) begin
+                            if (err_run_vid[l] != 16'hFFFF)
+                                err_run_vid[l] <= err_run_vid[l] + 16'd1;
+                            if ((err_run_vid[l] + 16'd1) >= LOSS_SYMS) begin
+                                locked_q[l] <= 1'b0;
+                                eq_q[l]     <= 1'b0;
+                                cr_q[l]     <= 1'b0;
+                            end
+                        end else begin
+                            err_run_vid[l] <= 16'd0;
                         end
                     end
                 end
