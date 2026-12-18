@@ -81,10 +81,19 @@ module dp_tx_blank #(
         .vbid      (vbid_byte)
     );
     logic [1:0]  rep_cnt;   // VB-ID/Mvid/Maud rows per field (4/LANES)
-    logic [1:0]  bs_idx;    // VBlank starts with BS/BF/BF/BS
+    logic [1:0]  bs_idx;
+    logic [1:0]  be_cnt;
     logic        done_r;
 
-    assign done = done_r;
+    // Completion is asserted in the last BE row so the video core switches
+    // away from the blanking stream on the very next cycle (no gap).
+    assign done = (state_q == ST_BE) && (be_cnt == 2'd3);
+
+    // Start the MSA one row before ST_MSA (in the last Maud row) so the
+    // first MSA row immediately follows Maud without a bubble.
+    always_comb begin
+        msa_start = (state_q == ST_MAUD) && (rep_cnt == (REP_ROWS - 1));
+    end
 
     dp_tx_msa #(
         .LANES (LANES)
@@ -137,14 +146,30 @@ module dp_tx_blank #(
                 end
             end
             ST_MSA: begin
-                sym       = msa_sym;
-                k         = msa_k;
-                row_valid = msa_valid;
+                if (msa_valid) begin
+                    sym       = msa_sym;
+                    k         = msa_k;
+                    row_valid = 1'b1;
+                end else if (msa_done) begin
+                    // First post-MSA row in the cycle the MSA completes.
+                    row_valid = 1'b1;
+                    if (dummy_rows == 16'd0) begin
+                        for (int unsigned l = 0; l < LANES; l++) begin
+                            sym[l*8 +: 8] = DP_CTRL_BE;
+                        end
+                        k = '1;
+                    end else begin
+                        sym = '0;
+                        k   = '0;
+                    end
+                end
             end
             ST_DUMMY: begin
-                row_valid = 1'b1;
-                sym       = '0;
-                k         = '0;
+                if (dummy_cnt < dummy_rows) begin
+                    row_valid = 1'b1;
+                    sym       = '0;
+                    k         = '0;
+                end
             end
             ST_BE: begin
                 row_valid = 1'b1;
@@ -162,14 +187,13 @@ module dp_tx_blank #(
     always_ff @(posedge clk) begin
         if (rst) begin
             state_q    <= ST_IDLE;
-            msa_start  <= 1'b0;
             dummy_cnt  <= 16'd0;
             rep_cnt    <= 2'd0;
+            be_cnt     <= 2'd0;
             bs_idx     <= 2'd0;
             done_r     <= 1'b0;
         end else begin
-            msa_start <= 1'b0;
-            done_r    <= 1'b0;
+            done_r <= 1'b0;
 
             case (state_q)
                 ST_IDLE: begin
@@ -202,30 +226,32 @@ module dp_tx_blank #(
                 ST_MAUD: begin
                     if (rep_cnt == (REP_ROWS - 1)) begin
                         rep_cnt <= 2'd0;
-                        state_q <= ST_MSA_START;
+                        state_q <= ST_MSA;
                     end else begin
                         rep_cnt <= rep_cnt + 2'd1;
                     end
                 end
 
-                ST_MSA_START: begin
-                    msa_start <= 1'b1;
-                    state_q   <= ST_MSA;
-                end
-
                 ST_MSA: begin
                     if (msa_done) begin
-                        dummy_cnt <= 16'd0;
                         if (dummy_rows == 16'd0) begin
+                            // The done cycle already emitted BE #1.
+                            be_cnt  <= 2'd1;
+                            state_q <= ST_BE;
+                        end else if (dummy_rows == 16'd1) begin
+                            // The done cycle emitted the only dummy row.
+                            be_cnt  <= 2'd0;
                             state_q <= ST_BE;
                         end else begin
-                            state_q <= ST_DUMMY;
+                            dummy_cnt <= 16'd1;
+                            state_q   <= ST_DUMMY;
                         end
                     end
                 end
 
                 ST_DUMMY: begin
                     if ((dummy_cnt + 16'd1) >= dummy_rows) begin
+                        be_cnt  <= 2'd0;
                         state_q <= ST_BE;
                     end else begin
                         dummy_cnt <= dummy_cnt + 16'd1;
@@ -233,12 +259,11 @@ module dp_tx_blank #(
                 end
 
                 ST_BE: begin
-                    state_q <= ST_DONE;
-                end
-
-                ST_DONE: begin
-                    done_r  <= 1'b1;
-                    state_q <= ST_IDLE;
+                    if (be_cnt == 2'd3) begin
+                        state_q <= ST_IDLE;
+                    end else begin
+                        be_cnt <= be_cnt + 2'd1;
+                    end
                 end
 
                 default: state_q <= ST_IDLE;

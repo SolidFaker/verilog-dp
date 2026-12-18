@@ -217,7 +217,14 @@ module dp_rx_blank #(
                     if (start) begin
                         timeout_cnt <= 12'd0;
                         rep_cnt     <= 2'd0;
-                        state_q     <= ST_VBID;
+                        if (row_valid && !k_all && sym[0] && !sym[3]) begin
+                            // VB-ID arrives in the same cycle as start (no gap
+                            // after the last BS sequence).
+                            vbid_r  <= sym[7:0];
+                            state_q <= (REP_ROWS == 1) ? ST_MVID : ST_VBID_R;
+                        end else begin
+                            state_q <= ST_VBID;
+                        end
                     end
                 end
 

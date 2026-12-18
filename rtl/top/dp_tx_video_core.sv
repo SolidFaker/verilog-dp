@@ -117,7 +117,8 @@ module dp_tx_video_core #(
         .blank_start (blank_start),
         .frame_done  (frame_done_i),
         .busy        (busy_i),
-        .last_line   (last_line)
+        .last_line   (last_line),
+        .last_bs_row (tu_last_bs_row)
     );
 
     assign video_ready = frame_pixel_valid && pack_pixel_ready;
@@ -149,6 +150,7 @@ module dp_tx_video_core #(
     logic [LANES-1:0]   tu_k;
     logic               tu_row_valid;
     logic               tu_sr_reset;
+    logic               tu_last_bs_row;
 
     dp_tx_tu_pack #(
         .LANES     (LANES),
@@ -173,7 +175,8 @@ module dp_tx_video_core #(
         .k         (tu_k),
         .row_valid (tu_row_valid),
         .line_done (line_done),
-        .sr_reset  (tu_sr_reset)
+        .sr_reset  (tu_sr_reset),
+        .last_bs_row(tu_last_bs_row)
     );
 
     // -------------------------------------------------------------------------

@@ -24,6 +24,7 @@ module dp_tx_frame_ctrl #(
     input  logic        tu_idle,
     input  logic        input_ready,
     input  logic        blank_done,
+    input  logic        last_bs_row,
 
     output logic [15:0] x,
     output logic [15:0] y,
@@ -58,7 +59,8 @@ module dp_tx_frame_ctrl #(
     assign pixel_valid = (state_q == ST_ACTIVE);
     // Only start a line when the TU pack has a free line buffer
     assign line_start  = (state_q == ST_LINE_START) && input_ready;
-    assign blank_start = (state_q == ST_VBLANK_START);
+    assign blank_start = (state_q == ST_VBLANK_START) ||
+                         ((state_q == ST_WAIT_LINE) && last_bs_row);
     assign frame_done  = done_r;
     assign busy        = (state_q != ST_IDLE);
     assign last_line   = (y_q == V_LAST);
@@ -113,9 +115,11 @@ module dp_tx_frame_ctrl #(
                 end
 
                 ST_WAIT_LINE: begin
-                    // VBlank must follow the last line's emission and all
-                    // preceding lines; wait until the TU pack is fully idle.
-                    if (tu_line_done && tu_idle)
+                    // Start VBlank on the last BS row so the VB-ID directly
+                    // follows the BS sequence (no gap).
+                    if (last_bs_row)
+                        state_q <= ST_VBLANK_WAIT;
+                    else if (tu_line_done && tu_idle)
                         state_q <= ST_VBLANK_START;
                 end
 

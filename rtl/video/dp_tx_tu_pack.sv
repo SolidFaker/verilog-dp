@@ -39,7 +39,8 @@ module dp_tx_tu_pack #(
     output logic [LANES-1:0]   k,
     output logic               row_valid,
     output logic               line_done,
-    output logic               sr_reset   // scrambler reset on a 512th-BS SR
+    output logic               sr_reset,  // scrambler reset on a 512th-BS SR
+    output logic               last_bs_row // last BS row of the frame's last line
 );
 
     import dp_kcodes_pkg::*;
@@ -72,7 +73,8 @@ module dp_tx_tu_pack #(
         ST_IDLE,
         ST_EMIT,
         ST_BS,
-        ST_BLANK
+        ST_BLANK,
+        ST_BE
     } state_t;
 
 
@@ -94,6 +96,7 @@ module dp_tx_tu_pack #(
     logic [6:0]  tu_row;
     logic [1:0]  bs_idx;
     logic [4:0]  blank_row;
+    logic [1:0]  be_idx;
     logic [8:0]  bs_count;   // line-end BS sequences since last SR
     logic        line_done_r;
 
@@ -109,11 +112,13 @@ module dp_tx_tu_pack #(
     assign line_done   = line_done_r;
     assign sr_reset    = (state_q == ST_BS) && (bs_count == 9'd511) &&
                          ((bs_idx == 2'd0) || (bs_idx == 2'd3));
+    assign last_bs_row = (state_q == ST_BS) && (bs_idx == 2'd3) &&
+                         buf_last[rd_sel];
     assign idle        = (state_q == ST_IDLE) && !wr_active &&
                          !buf_ready[0] && !buf_ready[1] &&
                          !emit_busy[0] && !emit_busy[1];
     assign row_valid   = (state_q == ST_EMIT) || (state_q == ST_BS) ||
-                         (state_q == ST_BLANK);
+                         (state_q == ST_BLANK) || (state_q == ST_BE);
     assign rd_left     = LINE_BYTES_16 - rd_cnt;
     assign last_data_row = (rd_left <= LANES_16);
 
@@ -177,14 +182,17 @@ module dp_tx_tu_pack #(
                 for (int unsigned l = 0; l < LANES; l++) begin
                     sym[l*8 +: 8] = maud;
                 end
-            end else if (blank_row < 3*REP_ROWS + DUMMY_ROWS) begin
-                sym = '0;
             end else begin
-                for (int unsigned l = 0; l < LANES; l++) begin
-                    sym[l*8 +: 8] = DP_CTRL_BE;
-                end
-                k = '1;
+                // Dummy rows extend the HBlank until the next line buffer is
+                // ready, keeping the link stream continuous (no illegal BF
+                // filler between lines).
+                sym = '0;
             end
+        end else if (state_q == ST_BE) begin
+            for (int unsigned l = 0; l < LANES; l++) begin
+                sym[l*8 +: 8] = DP_CTRL_BE;
+            end
+            k = '1;
         end
     end
 
@@ -206,6 +214,7 @@ module dp_tx_tu_pack #(
             rd_cnt        <= 16'd0;
             tu_row        <= 7'd0;
             bs_idx        <= 2'd0;
+            be_idx        <= 2'd0;
             bs_count      <= 9'd0;
             blank_row     <= 5'd0;
             line_done_r   <= 1'b0;
@@ -288,15 +297,36 @@ module dp_tx_tu_pack #(
                 end
 
                 ST_BLANK: begin
-                    if (blank_row == (BLANK_ROWS - 1)) begin
-                        blank_row    <= 5'd0;
+                    // Minimum DUMMY_ROWS after Maud; extend until the next
+                    // line buffer is loaded, then send BE.
+                    if ((blank_row >= (3*REP_ROWS + DUMMY_ROWS - 1)) &&
+                        buf_ready[!rd_sel]) begin
+                        be_idx  <= 2'd0;
+                        state_q <= ST_BE;
+                    end else begin
+                        blank_row <= blank_row + 5'd1;
+                    end
+                end
+
+                ST_BE: begin
+                    if (be_idx == 2'd3) begin
                         line_done_r  <= 1'b1;
                         buf_ready[rd_sel] <= 1'b0;
                         emit_busy[rd_sel] <= 1'b0;
                         rd_sel       <= ~rd_sel;
-                        state_q      <= ST_IDLE;
+                        if (buf_ready[!rd_sel]) begin
+                            // Next line is ready: start emitting it directly
+                            // (no gap between BE and the next line's data).
+                            emit_busy[!rd_sel] <= 1'b1;
+                            rd_cnt  <= 16'd0;
+                            tu_row  <= 7'd0;
+                            bs_idx  <= 2'd0;
+                            state_q <= ST_EMIT;
+                        end else begin
+                            state_q <= ST_IDLE;
+                        end
                     end else begin
-                        blank_row <= blank_row + 5'd1;
+                        be_idx <= be_idx + 2'd1;
                     end
                 end
 
