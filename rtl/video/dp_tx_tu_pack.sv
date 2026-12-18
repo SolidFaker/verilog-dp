@@ -38,7 +38,8 @@ module dp_tx_tu_pack #(
     output logic [LANES*8-1:0] sym,
     output logic [LANES-1:0]   k,
     output logic               row_valid,
-    output logic               line_done
+    output logic               line_done,
+    output logic               sr_reset   // scrambler reset on a 512th-BS SR
 );
 
     import dp_kcodes_pkg::*;
@@ -93,6 +94,7 @@ module dp_tx_tu_pack #(
     logic [6:0]  tu_row;
     logic [1:0]  bs_idx;
     logic [4:0]  blank_row;
+    logic [8:0]  bs_count;   // line-end BS sequences since last SR
     logic        line_done_r;
 
     logic [15:0] rd_left;
@@ -105,6 +107,8 @@ module dp_tx_tu_pack #(
     assign input_ready = !wr_active && !buf_ready[wr_sel] && !emit_busy[wr_sel];
 
     assign line_done   = line_done_r;
+    assign sr_reset    = (state_q == ST_BS) && (bs_count == 9'd511) &&
+                         ((bs_idx == 2'd0) || (bs_idx == 2'd3));
     assign idle        = (state_q == ST_IDLE) && !wr_active &&
                          !buf_ready[0] && !buf_ready[1] &&
                          !emit_busy[0] && !emit_busy[1];
@@ -145,9 +149,12 @@ module dp_tx_tu_pack #(
                 k   = '0;
             end
         end else if (state_q == ST_BS) begin
+            // Every 512th BS sequence is replaced by SR/BF/BF/SR so the sink
+            // can re-synchronize its descrambler (DP 2.0 Enhanced Framing).
             if ((bs_idx == 2'd0) || (bs_idx == 2'd3)) begin
                 for (int unsigned l = 0; l < LANES; l++) begin
-                    sym[l*8 +: 8] = DP_CTRL_BS;
+                    sym[l*8 +: 8] = (bs_count == 9'd511) ? DP_CTRL_SR
+                                                         : DP_CTRL_BS;
                 end
             end else begin
                 for (int unsigned l = 0; l < LANES; l++) begin
@@ -199,6 +206,7 @@ module dp_tx_tu_pack #(
             rd_cnt        <= 16'd0;
             tu_row        <= 7'd0;
             bs_idx        <= 2'd0;
+            bs_count      <= 9'd0;
             blank_row     <= 5'd0;
             line_done_r   <= 1'b0;
             emit_busy[0]  <= 1'b0;
@@ -260,6 +268,8 @@ module dp_tx_tu_pack #(
                 ST_BS: begin
                     if (bs_idx == 2'd3) begin
                         bs_idx <= 2'd0;
+                        bs_count <= (bs_count == 9'd511) ? 9'd0
+                                                         : (bs_count + 9'd1);
                         if (buf_last[rd_sel]) begin
                             // The vertical blanking sequence (started by the
                             // frame controller) follows this BS directly.

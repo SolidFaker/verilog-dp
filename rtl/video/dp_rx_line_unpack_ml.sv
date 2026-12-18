@@ -93,6 +93,22 @@ module dp_rx_line_unpack_ml #(
                         end else begin
                             bs_cnt <= bs_cnt + 3'd1;
                         end
+                    end else if (sym[7:0] == DP_CTRL_SR) begin
+                        // SR/BF/BF/SR is a line boundary only inside an active
+                        // line (byte_cnt != 0 or already counting).  The
+                        // frame-start SR sequence arrives when the parser has
+                        // just been reset and must not produce a line_done.
+                        if ((byte_cnt != 16'd0) || (bs_cnt != 3'd0)) begin
+                            if (bs_cnt == 3'd3) begin
+                                bs_cnt      <= 3'd0;
+                                skip_fill   <= 1'b0;
+                                byte_cnt    <= 16'd0;
+                                in_hblank   <= 1'b1;
+                                line_done_r <= 1'b1;
+                            end else begin
+                                bs_cnt <= bs_cnt + 3'd1;
+                            end
+                        end
                     end else if (sym[7:0] == DP_CTRL_BF) begin
                         if (bs_cnt != 3'd0) begin
                             if (bs_cnt == 3'd3) begin

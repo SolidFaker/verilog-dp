@@ -148,6 +148,7 @@ module dp_tx_video_core #(
     logic [LANES*8-1:0] tu_sym;
     logic [LANES-1:0]   tu_k;
     logic               tu_row_valid;
+    logic               tu_sr_reset;
 
     dp_tx_tu_pack #(
         .LANES     (LANES),
@@ -171,7 +172,8 @@ module dp_tx_video_core #(
         .sym       (tu_sym),
         .k         (tu_k),
         .row_valid (tu_row_valid),
-        .line_done (line_done)
+        .line_done (line_done),
+        .sr_reset  (tu_sr_reset)
     );
 
     // -------------------------------------------------------------------------
@@ -314,7 +316,7 @@ module dp_tx_video_core #(
             out_sym      = mux_sym;
             out_k        = mux_k;
             out_valid    = mux_valid;
-            out_sr_reset = 1'b0;
+            out_sr_reset = tu_sr_reset;
         end
     end
 
